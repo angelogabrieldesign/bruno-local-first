@@ -421,12 +421,17 @@ if (process.env.DIAG) {
     const ler = (js) => w.webContents.executeJavaScript(js);
     const estado = () =>
       ler(`(() => ({
-        aba: document.querySelector('.aba[aria-current]')?.textContent || null,
-        titulo: document.querySelector('.destaque .lab')?.textContent || null,
-        num: document.querySelector('.destaque-num')?.textContent || null,
-        cards: document.querySelectorAll('.card').length,
-        erro: document.querySelector('.erro-fatal')?.textContent || null,
+        titulo: document.querySelector('#conteudo h1')?.textContent || null,
+        parte: document.querySelector('.subs [aria-current]')?.textContent || null,
+        visor: document.querySelector('.visor strong')?.textContent || null,
+        linhas: document.querySelectorAll('#conteudo .ln, #conteudo tbody tr').length,
+        aviso: document.getElementById('aviso').classList.contains('erro') ? document.getElementById('aviso').textContent : null,
       }))()`);
+    const clicar = async (seletor, espera = 500) => {
+      const achou = await ler(`(() => { const b = document.querySelector(${JSON.stringify(seletor)}); b?.click(); return Boolean(b); })()`);
+      await esperar(espera);
+      return achou;
+    };
 
     // Tudo que o renderizador reclamar precisa aparecer aqui — foi por não escutar
     // isto que bugs de tela sobreviveram a três relatos.
@@ -436,129 +441,30 @@ if (process.env.DIAG) {
     });
     w.webContents.on('render-process-gone', (_e, d) => queixas.push(`RENDER MORREU: ${d.reason}`));
 
-    for (const aba of ['caixinha', 'vincular', 'cartoes', 'moradia', 'investimentos', 'financiamento', 'categorias', 'inicio']) {
-      await ler(`document.querySelector('[data-aba="${aba}"]')?.click()`);
-      await esperar(900);
-      console.log(aba.padEnd(15), JSON.stringify(await estado()));
+    const abas = await ler(`[...document.querySelectorAll('.teclas [data-aba], .pend [data-aba]')].map((b) => b.dataset.aba)`);
+    for (const aba of abas) {
+      await clicar(`[data-aba="${aba}"]`);
+      const partes = await ler(`[...document.querySelectorAll('.subs [data-sub]')].map((b) => b.dataset.sub)`);
+      for (const parte of partes.length ? partes : [null]) {
+        if (parte) await clicar(`[data-sub="${parte}"]`, 150);
+        console.log(aba.padEnd(15), JSON.stringify(await estado()));
+      }
     }
 
-    // --- os botões que já foram relatados mortos ---
-    await ler(`document.querySelector('[data-aba="cartoes"]')?.click()`);
-    await esperar(900);
-
-    console.log(
-      'CARTÃO         ',
-      JSON.stringify(
-        await ler(`(() => {
-          const c = document.querySelector('[data-cartao-revelar]');
-          if (!c) return { existe: false, motivo: 'atributo data-cartao-revelar ausente do DOM' };
-          const antes = c.className;
-          c.click();
-          // desenhar() troca o innerHTML: c vira um fantasma destacado do DOM.
-          // Quem responde pela verdade e o elemento novo, buscado de novo.
-          const agora = document.querySelector('[data-cartao-revelar]');
-          return {
-            existe: true,
-            classeAntes: antes,
-            classeDepois: agora?.className ?? '(sumiu do DOM)',
-            alternou: antes !== (agora?.className ?? ''),
-            temImagem: !!c.style.backgroundImage,
-            imagem: c.style.backgroundImage.slice(0, 70),
-            atributos: [...c.attributes].map((a) => a.name),
-          };
-        })()`),
-      ),
-    );
-
-    console.log(
-      'ATUALIZAR      ',
-      JSON.stringify(
-        await ler(`(() => {
-          const b = document.getElementById('btnAtualizar');
-          if (!b) return { existe: false };
-          const antes = document.getElementById('periodo')?.textContent;
-          // marca o DOM para saber se ele foi de fato reconstruído
-          document.getElementById('conteudo').dataset.sentinela = 'ANTES';
-          b.click();
-          return { existe: true, desabilitado: b.disabled, textoPeriodo: antes };
-        })()`),
-      ),
-    );
-    await esperar(1500);
-    console.log(
-      'APÓS ATUALIZAR ',
-      JSON.stringify(
-        await ler(`(() => ({
-          sentinelaSobreviveu: document.getElementById('conteudo').dataset.sentinela === 'ANTES',
-          periodo: document.getElementById('periodo')?.textContent,
-          abaAtual: document.querySelector('.aba[aria-current]')?.textContent,
-          primeirosValores: [...document.querySelectorAll('.card')]
-            .slice(0, 2).map((e) => e.textContent.trim().slice(0, 60)),
-        }))()`),
-      ),
-    );
-
-    // --- fluxo real de cadastro na aba Moradia ---
-    await ler(`document.querySelector('[data-aba="moradia"]')?.click()`);
-    await esperar(900);
-    await ler(`document.querySelector('[data-mo-add="Luz"]')?.click()`);
-    await esperar(1200);
-    console.log(
-      'MORADIA add    ',
-      JSON.stringify(
-        await ler(`(() => {
-          const l = document.querySelector('.mo-l');
-          if (!l) return { criou: false };
-          const num = l.querySelector('.mo-num');
-          num.value = '160,30';
-          num.dispatchEvent(new Event('blur', { bubbles: false }));
-          num.blur();
-          return {
-            criou: true,
-            nome: l.querySelector('.mo-nome').value,
-            focoNoValor: document.activeElement === num || document.activeElement.tagName === 'BODY',
-            marcadoVariavel: l.querySelector('.mo-var').classList.contains('on'),
-          };
-        })()`),
-      ),
-    );
-    await esperar(1200);
-    console.log(
-      'MORADIA salvou ',
-      JSON.stringify(
-        await ler(`(() => ({
-          totalNaTela: document.querySelector('.destaque-num')?.textContent,
-          variavelNaTela: document.querySelectorAll('.mini-num')[1]?.textContent,
-          valorNoCampo: document.querySelector('.mo-num')?.value,
-        }))()`),
-      ),
-    );
-
-    // --- confirmar um vínculo de verdade (na cópia, nunca na base real) ---
-    await ler(`document.querySelector('[data-aba="vincular"]')?.click()`);
-    await esperar(900);
-    console.log(
-      'VINCULAR antes ',
-      JSON.stringify(
-        await ler(`(() => ({
-          itens: document.querySelectorAll('.vn').length,
-          primeiro: document.querySelector('.vn-texto')?.textContent?.trim().slice(0, 30),
-          opcoes: document.querySelectorAll('.vn:first-child .vn-op').length,
-        }))()`),
-      ),
-    );
-    await ler(`document.querySelector('.vn .vn-op')?.click()`);
-    await esperar(1400);
-    console.log(
-      'VINCULAR depois',
-      JSON.stringify(
-        await ler(`(() => ({
-          itens: document.querySelectorAll('.vn').length,
-          aba: document.querySelector('.aba[aria-current]')?.textContent,
-          erro: document.querySelector('.erro-fatal')?.textContent || null,
-        }))()`),
-      ),
-    );
+    // --- um cadastro de verdade, do formulário ao arquivo (na cópia, nunca na base real) ---
+    await clicar('[data-aba="moradia"]');
+    await clicar('[data-sub="Contas do mês"]');
+    const abriu = await clicar('.cab [data-form="conta"]');
+    await ler(`(() => {
+      const f = document.querySelector('dialog[open] form');
+      if (!f) return;
+      f.querySelector('#c-nome').value = 'Conta do diagnóstico';
+      f.querySelector('#c-valor').value = '160,30';
+      f.querySelector('[type=submit]').click();
+    })()`);
+    await esperar(800);
+    const gravada = (store.carregar().contasMoradia || []).find((c) => c.nome.startsWith('Conta do diagnóstico'));
+    console.log('MORADIA cadastro', JSON.stringify({ abriu, gravou: gravada?.valor === 160.3, naTela: await ler(`document.getElementById('conteudo').innerText.includes('Conta do diagnóstico')`) }));
 
     console.log('QUEIXAS DO RENDERIZADOR:', queixas.length ? JSON.stringify(queixas, null, 1) : 'nenhuma');
     app.exit(0);
