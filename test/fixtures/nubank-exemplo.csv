@@ -1,0 +1,13 @@
+Data,Valor,Identificador,Descrição
+02/01/2026,-11.11,aaaa1111-0000-4000-8000-000000000001,Transferência enviada pelo Pix - Fulano de Tal - •••.111.222-•• - BANCO EXEMPLO IP LTDA. (0001) Agência: 1 Conta: 1111111-0
+02/01/2026,-22.22,aaaa1111-0000-4000-8000-000000000002,Compra no débito - LOJA EXEMPLO
+03/01/2026,-33.33,aaaa1111-0000-4000-8000-000000000003,Compra no débito - POSTO EXEMPLO
+04/01/2026,44.44,aaaa1111-0000-4000-8000-000000000004,Resgate RDB
+05/01/2026,-55.55,aaaa1111-0000-4000-8000-000000000005,Aplicação RDB
+06/01/2026,666.66,aaaa1111-0000-4000-8000-000000000006,Transferência recebida pelo Pix - Ciclano Souza - •••.333.444-•• - BANCO EXEMPLO (0001) Agência: 2 Conta: 2222222-0
+07/01/2026,-777.77,aaaa1111-0000-4000-8000-000000000007,Transferência enviada pelo Pix - Titular Exemplo da Silva - •••.555.666-•• - BANCO EXEMPLO IP (0001) Agência: 1 Conta: 3333333-0
+08/01/2026,-888.88,aaaa1111-0000-4000-8000-000000000008,Pagamento de fatura
+09/01/2026,-99.99,aaaa1111-0000-4000-8000-000000000009,Transferência enviada pelo Pix - Beltrano Lima - •••.777.888-•• - BANCO EXEMPLO (0001) Agência: 1 Conta: 4444444-0
+09/01/2026,99.99,aaaa1111-0000-4000-8000-000000000009,Estorno - Transferência enviada pelo Pix - Beltrano Lima - •••.777.888-•• - BANCO EXEMPLO (0001) Agência: 1 Conta: 4444444-0
+10/01/2026,-123.45,aaaa1111-0000-4000-8000-000000000010,Compra de Ações - XXXX3
+11/01/2026,123.45,aaaa1111-0000-4000-8000-000000000010,Compra de Ações - XXXX3

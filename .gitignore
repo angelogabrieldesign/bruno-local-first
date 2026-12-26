@@ -1,0 +1,73 @@
+# ══════════════════════════════════════════════════════════════
+#  DADOS FINANCEIROS — NUNCA VERSIONAR
+#  Histórico de git não se apaga. Um extrato commitado por engano
+#  continua recuperável mesmo depois de removido.
+# ══════════════════════════════════════════════════════════════
+
+# Base de dados da aplicação
+/dados/
+*.json.local
+base.json
+# o que `exportar <pasta>` gera
+base-*.json
+
+# Extratos importados
+/extratos/
+*.ofx
+
+# Backups (FR15)
+/backups/
+*.backup
+
+# Qualquer CSV — inclusive os que caem aqui por descuido
+*.csv
+
+# EXCEÇÃO: fixtures anonimizadas de teste.
+# ATENÇÃO: esta linha PRECISA vir depois de "*.csv" para ter efeito.
+!test/fixtures/*.csv
+
+# ── ambiente ──
+node_modules/
+.env
+.env.local
+*.log
+.DS_Store
+dist/
+out/
+coverage/
+
+# saída do preview de telas (scripts/preview-telas.js) — HTML e PNG com dado real
+.preview/
+
+# Electron
+out/
+release/
+*.zip
+
+# ── documentos pessoais ──
+# Contratos, faturas e comprovantes escaneados. Não versionar: trazem nº de conta,
+# agência, CPF e endereço, e histórico de git não se apaga.
+*.pdf
+*.jpeg
+*.jpg
+*.png
+*.heic
+# EXCEÇÃO: só o ícone e arte do próprio app, por extensão.
+# `!assets/**` NÃO serve aqui: por last-match-wins ele desfaz as regras acima para
+# tudo dentro de assets/, inclusive *.csv, *.ofx e *.backup — um extrato salvo ali
+# passaria a ser versionável, e o hook de pre-commit não pega. A exceção precisa ser
+# tão estreita quanto o que ela libera: o app só procura assets/icone.png.
+!assets/*.png
+!assets/*.svg
+!assets/**/*.png
+!assets/**/*.svg
+
+# segredos
+.dev.vars
+*.pem
+credentials*.json
+token*.json
+
+# o arquivo do cliente OAuth do Google (gmail cliente <arquivo>) — é segredo
+client_secret*.json
+google*.json

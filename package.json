@@ -1,0 +1,30 @@
+{
+  "name": "financas-local-first",
+  "productName": "Finanças",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Controle financeiro pessoal local-first: importa extratos, aprende a classificar e mostra quanto sobra de verdade",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test",
+    "entregar": "npm test && node scripts/empacotar.js --instalar",
+    "lint": "node -e \"console.log('lint: sem linter configurado ainda')\"",
+    "cli": "node src/cli/index.js",
+    "prepare": "node scripts/instalar-hooks.js",
+    "dev": "electron .",
+    "empacotar:windows": "node scripts/empacotar-windows.js"
+  },
+  "keywords": [
+    "financas",
+    "local-first"
+  ],
+  "license": "SEE LICENSE IN LICENSE",
+  "devDependencies": {
+    "electron": "^44.0.0"
+  },
+  "main": "src/ui/main.js",
+  "author": "Ângelo Gabriel Designer"
+}
