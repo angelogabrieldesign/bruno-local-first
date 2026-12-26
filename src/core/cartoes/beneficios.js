@@ -45,8 +45,34 @@ function garantir(base) {
   return base.programas;
 }
 
-/** Vincula um programa a um cartão. */
-function definirPrograma(base, { cartaoId, programa, mensalidade = null, modo = 'cashback' }) {
+/** Percentual ou pontos digitados pela pessoa. Vazio é "não tem". */
+function numeroOuNada(v, rotulo) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${rotulo} inválido: "${v}"`);
+  return arred(n);
+}
+
+/** O programa com os números que a pessoa leu no site do banco dela. */
+function programaDigitado(nome, { cashbackPadrao, cashbackAssinaturas, pontosPorDolar, gastoParaIsencao }) {
+  const gasto = numeroOuNada(gastoParaIsencao, 'gasto para a isenção');
+  const padrao = numeroOuNada(cashbackPadrao, 'cashback');
+  return {
+    nome,
+    cashbackPadrao: padrao ?? 0,
+    // sem um percentual próprio, a assinatura volta o mesmo que qualquer compra
+    cashbackAssinaturas: numeroOuNada(cashbackAssinaturas, 'cashback das assinaturas') ?? padrao ?? 0,
+    pontosPorDolar: numeroOuNada(pontosPorDolar, 'pontos'),
+    isencao: gasto ? { gastoMensal: gasto, investimentoMinimo: null, texto: `Gastar a partir de ${gasto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} no mês` } : null,
+    servicos: [],
+  };
+}
+
+/**
+ * Vincula um programa a um cartão: um dos conhecidos, ou um que a pessoa digita em `numeros`
+ * (`cashbackPadrao`, `cashbackAssinaturas`, `pontosPorDolar`, `gastoParaIsencao`).
+ */
+function definirPrograma(base, { cartaoId, programa, mensalidade = null, modo = 'cashback', numeros = null }) {
   if (!cartaoId) throw new Error('informe o cartão');
   const cartao = (base.cartoes || []).find((c) => c.id === cartaoId);
   if (!cartao) throw new Error('cartão não encontrado');
@@ -57,8 +83,8 @@ function definirPrograma(base, { cartaoId, programa, mensalidade = null, modo = 
     return { removido: cartaoId };
   }
 
-  const modelo = PROGRAMAS[programa];
-  if (!modelo) throw new Error(`programa desconhecido: "${programa}"`);
+  const modelo = numeros ? programaDigitado(String(programa).trim(), numeros) : PROGRAMAS[programa];
+  if (!modelo || !modelo.nome) throw new Error(`programa desconhecido: "${programa}"`);
   if (!['cashback', 'pontos'].includes(modo)) {
     throw new Error('modo deve ser "cashback" ou "pontos"');
   }
@@ -115,7 +141,8 @@ function situacaoPrograma(base, cartaoId, { gastoMensal = 0, investido = 0 } = {
 
   if (isencao) {
     const porGasto = gastoMensal >= isencao.gastoMensal;
-    const porInvestimento = investido >= isencao.investimentoMinimo;
+    // sem mínimo informado não há isenção por investimento (`0 >= null` é verdadeiro)
+    const porInvestimento = isencao.investimentoMinimo != null && investido >= isencao.investimentoMinimo;
     isento = porGasto || porInvestimento;
     faltaGastar = porGasto ? 0 : arred(isencao.gastoMensal - gastoMensal);
   }

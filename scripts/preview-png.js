@@ -52,7 +52,8 @@ app.whenReady().then(async () => {
     const nome = arquivo.replace('.html', '.png');
     try {
       await win.loadFile(path.join(ENTRADA, arquivo));
-      if (DESLOCA) await win.webContents.executeJavaScript(`window.scrollTo(0, ${DESLOCA})`);
+      await win.webContents.executeJavaScript(`document.documentElement.dataset.tema = '${tema}'`);
+      if (DESLOCA) await win.webContents.executeJavaScript(`document.getElementById('conteudo').scrollTop = ${DESLOCA}`);
       await new Promise((r) => setTimeout(r, 400));
       const imagem = await win.webContents.capturePage();
       fs.writeFileSync(path.join(SAIDA, nome), imagem.toPNG());

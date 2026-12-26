@@ -25,6 +25,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const RAIZ = path.resolve(__dirname, '..');
+const agregado = require('../src/core/aggregate/painel');
 const moradia = require('../src/core/aggregate/moradia');
 const CODIGO = fs.readFileSync(path.join(RAIZ, 'src/ui/render/app.js'), 'utf8');
 
@@ -56,7 +57,7 @@ function elementoFalso(id, capturar) {
   return new Proxy(alvo, {
     get: (o, prop) => (prop in o ? o[prop] : typeof prop === 'string' ? () => undefined : undefined),
     set(o, prop, valor) {
-      if (prop === 'innerHTML' && o.id === 'conteudo') capturar(valor);
+      if (prop === 'innerHTML' && (o.id === 'conteudo' || o.id === 'maquina')) capturar(valor, o.id);
       o[prop] = valor;
       return true;
     },
@@ -80,8 +81,9 @@ function domFalso(capturar) {
 }
 
 /** Desenha a aba Moradia com uma base montada em memória e devolve o HTML. */
-async function desenharMoradia(base, { mes = '2026-08' } = {}) {
+async function desenharMoradia(base, { mes = '2026-08', parte = 'Contas do mês' } = {}) {
   let html = '';
+  const desenhado = {};
   const lancamentos = base.lancamentos || [];
 
   const ponte = {
@@ -114,15 +116,18 @@ async function desenharMoradia(base, { mes = '2026-08' } = {}) {
     financiamento: async () => null,
     vinculos: async () => ({ fila: { itens: [], total: 0 }, proventos: [], carteira: [], contas: [] }),
     caixinhas: async () => ({ caixinhas: [], total: 0 }),
-    preco3d: async () => ({ catalogo: [] }),
-    lancamentosDe: async () => [],
+    extrato: async (f) => agregado.extrato(base.lancamentos || [], f),
+    extratos: async () => ({ meses: [], linhas: [], faltam: [] }),
+    gmailEstado: async () => ({ conectado: false }),
   };
 
   const janela = { financas: ponte, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
   const contexto = vm.createContext({
     window: janela,
-    document: domFalso((v) => {
-      html = v;
+    // o papel e a calculadora são desenhados em separado: a tela é a soma dos dois
+    document: domFalso((v, id) => {
+      desenhado[id] = v;
+      html = `${desenhado.maquina || ''}${desenhado.conteudo || ''}`;
     }),
     console: { log() {}, error() {}, warn() {} },
     setTimeout,
@@ -139,7 +144,7 @@ async function desenharMoradia(base, { mes = '2026-08' } = {}) {
   janela.window = janela;
 
   vm.runInContext(CODIGO, contexto, { filename: 'app.js' });
-  vm.runInContext(`MES = null; ABA = 'moradia'; MES_MORADIA = ${JSON.stringify(mes)};`, contexto);
+  vm.runInContext(`MES = null; ABA = 'moradia'; MES_MORADIA = ${JSON.stringify(mes)}; SUB.moradia = ${JSON.stringify(parte)};`, contexto);
   await vm.runInContext('carregar()', contexto);
   return html;
 }
@@ -162,22 +167,22 @@ function baseExemplo() {
 }
 
 test('o card Histórico aparece com UM mês pago', async () => {
-  const html = await desenharMoradia(baseExemplo());
+  const html = await desenharMoradia(baseExemplo(), { parte: 'Histórico' });
 
   // Com o gate antigo (`> 1`) este card não era desenhado, e nada do que foi pedido
   // apareceria. É a razão de este arquivo existir.
-  assert.ok(html.includes('<h2>Histórico</h2>'), 'o card do histórico tem de estar na tela');
-  assert.ok(html.includes('class="mo-hist"'), 'com a fita dos 12 meses');
-  assert.ok(html.includes('meses com registro'), 'e a nota da média');
+  assert.ok(!html.includes('Nenhum mês pago ainda'), 'um mês pago já é histórico');
+  assert.ok(html.includes('class="graf"'), 'com as barras dos 12 meses');
+  assert.match(html, /Média de 1 mês com registro<\/span><b>R\$\s?1\.820,00/, 'e a média');
 });
 
 test('agosto aparece marcado como fechado; os meses vazios, não', async () => {
-  const html = await desenharMoradia(baseExemplo());
+  const html = await desenharMoradia(baseExemplo(), { parte: 'Histórico' });
 
-  const botoes = html.match(/<button class="mo-h[^"]*"[\s\S]*?<\/button>/g) || [];
+  const botoes = html.match(/<button class="col[^"]*"[\s\S]*?<\/button>/g) || [];
   assert.strictEqual(botoes.length, 12, 'a fita mostra os últimos 12 meses');
 
-  const fechados = botoes.filter((b) => /class="mo-h[^"]*\bfechado\b/.test(b));
+  const fechados = botoes.filter((b) => /class="col[^"]*\bfechado\b/.test(b));
   assert.strictEqual(fechados.length, 1, 'só agosto está fechado — nenhum mês vazio pode se marcar');
   assert.ok(/ago/i.test(fechados[0]), 'e o fechado é agosto');
   assert.ok(fechados[0].includes('mês fechado'), 'o title diz em palavras, não só na cor');
@@ -192,13 +197,13 @@ test('em agosto o botão de fechar o mês não aparece: não há o que fechar', 
 
   // As sete já estão pagas. Um botão que não faria nada é pior que botão nenhum — e isso
   // é o comportamento certo, não uma funcionalidade faltando.
-  assert.ok(!html.includes('data-mo-fechar-mes'), 'nada pendente, nada a oferecer');
+  assert.ok(!html.includes('data-acao="fecharMes"'), 'nada pendente, nada a oferecer');
 });
 
 test('em setembro o botão aparece, e conta só as fixas', async () => {
   const html = await desenharMoradia(baseExemplo(), { mes: '2026-09' });
 
-  assert.ok(html.includes('data-mo-fechar-mes="2026-09"'), 'setembro nasce pendente');
+  assert.ok(html.includes('data-acao="fecharMes" data-id="2026-09"'), 'setembro nasce pendente');
   assert.match(html, /marca as 4 contas fixas pendentes/, 'quatro das sete são fixas');
   assert.match(html, /R\$\s?1\.640,00/, 'o total das contas fixas');
   assert.match(html, /As variáveis continuam uma a uma/, 'e o texto não deixa achar que fecha tudo');
@@ -212,9 +217,10 @@ test('quando só sobram variáveis pendentes, o botão some', async () => {
   const html = await desenharMoradia(base, { mes: '2026-09' });
 
   assert.ok(
-    !html.includes('data-mo-fechar-mes'),
+    !html.includes('data-acao="fecharMes"'),
     'restam as três contas de luz, que o lote não resolve — oferecer o botão seria mentir',
   );
-  const fechados = (html.match(/<button class="mo-h[^"]*\bfechado\b/g) || []).length;
+  const historico = await desenharMoradia(base, { mes: '2026-09', parte: 'Histórico' });
+  const fechados = (historico.match(/<button class="col[^"]*\bfechado\b/g) || []).length;
   assert.strictEqual(fechados, 1, 'e setembro NÃO fechou: faltam as variáveis');
 });

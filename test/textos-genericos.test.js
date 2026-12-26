@@ -58,8 +58,9 @@ test('a renda líquida sem CNPJ não inventa desconto, e a corretora não vem pr
   const l = raiox.rendaLiquida(base, { renda: { renda: 1000 } }, '2026-01');
   assert.deepStrictEqual([l.liquido, l.das, l.ficouNaPJ], [1000, 0, 0]);
   assert.match(l.formula, /para quem tem CNPJ/);
-  assert.match(TELA, /\$\{l\.das \? ` − /);
-  assert.match(TELA, /\$\{l\.ficouNaPJ \? ` − /);
+  // a linha do imposto e a da PJ só entram na conta quando há valor nelas
+  assert.match(TELA, /\$\{l\.das \? conta\('–'/);
+  assert.match(TELA, /\$\{l\.ficouNaPJ \? conta\('–'/);
 
   carteira.adicionar(base, { codigo: 'TESTE11', classe: 'FII', investido: 100 });
   assert.strictEqual(base.carteira[0].corretora, '');

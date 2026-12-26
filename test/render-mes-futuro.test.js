@@ -77,7 +77,7 @@ function domFalso(capturar) {
       get: (o, prop) =>
         prop in o ? o[prop] : typeof prop === 'string' ? () => undefined : undefined,
       set(o, prop, valor) {
-        if (prop === 'innerHTML' && o.id === 'conteudo') capturar(valor);
+        if (prop === 'innerHTML' && (o.id === 'conteudo' || o.id === 'maquina')) capturar(valor, o.id);
         o[prop] = valor;
         return true;
       },
@@ -108,6 +108,7 @@ function domFalso(capturar) {
  */
 async function desenharCom({ lancamentos, mes = null, aba = 'inicio', subCartao = null }) {
   let html = '';
+  const desenhado = {};
   const base = { lancamentos, categorias: [], cartoes: [] };
 
   const ponte = {
@@ -144,8 +145,9 @@ async function desenharCom({ lancamentos, mes = null, aba = 'inicio', subCartao 
     moradia: async () => ({ contas: [], categorias: [] }),
     vinculos: async () => ({ fila: { itens: [], total: 0 }, proventos: [], carteira: [], contas: [] }),
     caixinhas: async () => ({ caixinhas: [], total: 0 }),
-    preco3d: async () => ({ catalogo: [] }),
-    lancamentosDe: async () => [],
+    extrato: async (f) => agregado.extrato(lancamentos, f),
+    extratos: async () => ({ meses: [], linhas: [], faltam: [] }),
+    gmailEstado: async () => ({ conectado: false }),
   };
 
   const janela = {
@@ -155,8 +157,10 @@ async function desenharCom({ lancamentos, mes = null, aba = 'inicio', subCartao 
   };
   const contexto = vm.createContext({
     window: janela,
-    document: domFalso((v) => {
-      html = v;
+    // o papel e a calculadora são desenhados em separado: a tela é a soma dos dois
+    document: domFalso((v, id) => {
+      desenhado[id] = v;
+      html = `${desenhado.maquina || ''}${desenhado.conteudo || ''}`;
     }),
     console: { log() {}, error() {}, warn() {} },
     setTimeout,
@@ -174,7 +178,7 @@ async function desenharCom({ lancamentos, mes = null, aba = 'inicio', subCartao 
 
   vm.runInContext(CODIGO, contexto, { filename: 'app.js' });
   vm.runInContext(`MES = ${JSON.stringify(mes)}; ABA = ${JSON.stringify(aba)};`, contexto);
-  if (subCartao) vm.runInContext(`SUBABA_CARTAO = ${JSON.stringify(subCartao)};`, contexto);
+  if (subCartao) vm.runInContext(`SUB.cartoes = ${JSON.stringify(subCartao)};`, contexto);
   await vm.runInContext('carregar()', contexto);
   return html;
 }
@@ -207,7 +211,7 @@ test('abrir o mês seguinte não faz o app parecer resetado', async () => {
     html.includes('data-aba="configuracao"'),
     'e a barra de abas tem que continuar na tela',
   );
-  assert.ok(html.includes('class="meses"'), 'o seletor de mês continua desenhado');
+  assert.ok(html.includes('aria-label="Mês anterior"'), 'o passo de mês continua desenhado');
 });
 
 test('o gate de tela vazia vale para qualquer aba, não só o Painel', async () => {
@@ -218,8 +222,6 @@ test('o gate de tela vazia vale para qualquer aba, não só o Painel', async () 
       desenharCom({ lancamentos: NA_BASE, mes: '2026-09', aba }),
     );
     assert.ok(!html.includes('Nenhum extrato importado'), `aba ${aba} caiu na tela vazia`);
-    // `data-aba="configuracao"` e não `class="abas"`: a aba Cartões desenha uma
-    // sub-navegação com a mesma classe, que passaria no lugar da barra principal.
     assert.ok(
       html.includes('data-aba="configuracao"'),
       `aba ${aba} perdeu a barra de navegação principal`,
@@ -249,15 +251,13 @@ test('base vazia abre a Configuração de verdade, não a tela vazia', async () 
 });
 
 test('o botão do mês seguinte é distinguível de um mês com dado real', async () => {
-  const html = await congelado('2026-08-26T23:30', () =>
-    desenharCom({ lancamentos: NA_BASE, mes: '2026-08' }),
-  );
+  const marca = /class="futuro" title="Mês que ainda não chegou">/;
+  const abrir = (mes) => congelado('2026-08-26T23:30', () => desenharCom({ lancamentos: NA_BASE, mes }));
 
-  assert.match(html, /class="mes[^"]* futuro"[^>]*>set\/26</, 'set/26 sai marcado como futuro');
-  assert.ok(
-    !/class="mes[^"]* futuro"[^>]*>ago\/26</.test(html),
-    'e o mês corrente, que tem dado real, não',
-  );
+  const corrente = await abrir('2026-08');
+  assert.match(corrente, /data-mes="2026-09" aria-label="Próximo mês"/, 'de agosto dá para ir a setembro');
+  assert.doesNotMatch(corrente, marca, 'o mês corrente, que tem dado real, não sai marcado');
+  assert.match(await abrir('2026-09'), marca, 'setembro sai marcado como futuro');
 });
 
 test('no mês seguinte o painel diz que ele ainda não chegou', async () => {
@@ -283,22 +283,16 @@ test('nos meses com movimento o aviso de mês futuro não aparece', async () => 
     !html.includes('aviso-mes-futuro'),
     'aviso vazando para mês com dado real',
   );
-  assert.ok(
-    html.includes('title="Mês que ainda não chegou"'),
-    'o botão do seletor continua marcado — é o aviso do painel que não deve aparecer',
-  );
 });
 
-test('só a navegação principal vira a lateral — a sub-navegação de Cartões fica na tela', async () => {
-  // Tema Designer: o menu é fixado na lateral escura pela classe `menu`. Na
-  // prévia, a regra pegava `.abas` inteira, e as sub-abas de Cartões (Meus cartões,
-  // Próximas faturas, Assinaturas) foram parar na lateral por cima do menu principal.
-  // Sub-aba "futuras" porque, sem cartão cadastrado, "Meus cartões" nem desenha a navegação.
+test('as doze teclas são o menu, e as partes de Cartões ficam no papel', async () => {
   const html = await congelado('2026-08-26T23:30', () =>
-    desenharCom({ lancamentos: NA_BASE, mes: '2026-08', aba: 'cartoes', subCartao: 'futuras' }),
+    desenharCom({ lancamentos: NA_BASE, mes: '2026-08', aba: 'cartoes', subCartao: 'Parcelas' }),
   );
-  const menus = [...html.matchAll(/<div class="abas menu">([\s\S]*?)<\/div>/g)];
-  assert.strictEqual(menus.length, 1, 'uma navegação principal, e só uma');
-  assert.ok(menus[0][1].includes('data-aba="configuracao"'), 'e ela é a das abas do app');
-  assert.ok(html.includes('<div class="abas" style='), 'a sub-navegação de Cartões continua sem `menu`');
+  const menus = [...html.matchAll(/<nav class="teclas"[^>]*>([\s\S]*?)<\/nav>/g)];
+  assert.strictEqual(menus.length, 1, 'um menu, e só um');
+  assert.strictEqual((menus[0][1].match(/<button/g) || []).length, 12, 'as 11 abas e o Importar extrato');
+  assert.ok(!menus[0][1].includes('data-sub='), 'as partes da tela não entram no menu');
+  const partes = html.match(/<nav class="subs"[^>]*>([\s\S]*?)<\/nav>/)[1];
+  assert.match(partes, /data-sub="Parcelas" aria-current="true"/, 'a parte aberta fica marcada no papel');
 });

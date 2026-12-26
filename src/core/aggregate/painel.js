@@ -403,7 +403,7 @@ const TIPOS_DO_EXTRATO = ['entrou', 'saiu', 'entre', 'sem'];
  * Os internos aparecem na LISTA, marcados, e ficam fora dos dois totais: é a mesma regra do
  * resto do painel. Escondê-los faria a lista não bater com o extrato do banco.
  */
-function extrato(lancamentos, { mes = null, conta = null, tipo = null, busca = '' } = {}) {
+function extrato(lancamentos, { mes = null, conta = null, tipo = null, categoria = null, busca = '' } = {}) {
   if (tipo && !TIPOS_DO_EXTRATO.includes(tipo)) {
     throw new Error(`tipo inválido: "${tipo}". Use ${TIPOS_DO_EXTRATO.join(', ')}.`);
   }
@@ -413,6 +413,7 @@ function extrato(lancamentos, { mes = null, conta = null, tipo = null, busca = '
   const semPonto = termo.replace(/\./g, '');
   const passa = (l) => {
     if (conta && l.conta !== conta) return false;
+    if (categoria && (l.interna || l.categoria !== categoria)) return false;
     if (tipo === 'entrou' && !(l.valor > 0 && !l.interna)) return false;
     if (tipo === 'saiu' && !(l.valor < 0 && !l.interna)) return false;
     if (tipo === 'entre' && !l.interna) return false;

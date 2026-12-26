@@ -46,7 +46,8 @@ Finanças — controle financeiro pessoal
   npm run cli -- resumo
       Mostra o que já existe na base.
 
-  npm run cli -- extrato [AAAA-MM] [--conta "<nome>"] [--tipo entrou|saiu|entre|sem] [--busca "<texto>"]
+  npm run cli -- extrato [AAAA-MM] [--conta "<nome>"] [--tipo entrou|saiu|entre|sem]
+                        [--categoria "<nome>"] [--busca "<texto>"]
       Os lançamentos, um por linha, com o código de cada um no fim.
   npm run cli -- reclassificar <código> "<categoria>" [--so-este]
       Troca a categoria de um lançamento e dos outros do mesmo nome; --so-este muda só ele.
@@ -1452,6 +1453,7 @@ function comandoExtrato(args) {
     mes,
     conta: valor('conta'),
     tipo: valor('tipo'),
+    categoria: valor('categoria'),
     busca: valor('busca') || '',
   });
   console.log(`\n${e.n} lançamentos  ·  entrou ${brl(e.entrou)}  ·  saiu ${brl(e.saiu)}\n`);

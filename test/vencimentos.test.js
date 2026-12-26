@@ -325,3 +325,15 @@ test('paraAvisar não escreve nada na base — quem dispara é que registra', ()
   congelado('2026-09-10T09:00', () => vencimentos.paraAvisar(b));
   assert.strictEqual(b.avisos, undefined, 'a consulta gravou no registro de avisos');
 });
+
+test('a assinatura cobrada no cartão não soma de novo no que sai em 30 dias', () => {
+  const a = vencimentos.agenda({
+    cartoes: [{ id: 'c1', apelido: 'Verde', faturaMes: 300, faturaTotal: 300, vencimento: 20 }],
+    assinaturas: [
+      { id: 'a1', nome: 'Música', valor: 20, diaCobranca: 12, cartaoId: 'c1' },
+      { id: 'a2', nome: 'Jornal', valor: 15, diaCobranca: 12, cartaoId: null },
+    ],
+  });
+  assert.strictEqual(a.proximos30.length, 3, 'as três continuam na lista');
+  assert.strictEqual(a.aPagar30, 315);
+});

@@ -75,10 +75,21 @@ test('a foto do cartão é achada pelo nome na pasta de dados deste computador',
   fs.rmSync(dados, { recursive: true, force: true });
 });
 
-test('24/10: a reserva do financiamento lê o valor com numeroDigitado ("1.234,56" gravava NaN)', () => {
-  const bloco = trecho(TELA, 'if (b.dataset.finReserva)', 'return desenhar();');
-  assert.ok(bloco.includes('numeroDigitado(v)'), 'o valor digitado passa por numeroDigitado');
-  assert.strictEqual(bloco.includes("v.replace(',', '.')"), false);
+test('24/10: todo campo de número da tela passa por numeroDigitado ("1.234,56" gravava NaN)', () => {
+  // Os formulários têm um leitor só: provar o leitor prova os 40 campos de valor de uma vez.
+  const ler = (tipo, digitado, extra = {}) => {
+    const ctx = { erroNoCampo: (campo, texto) => Object.assign(new Error(texto), { campo }) };
+    vm.runInNewContext(`${trecho(TELA, 'const numeroDigitado', '\n};')}\n${trecho(TELA, 'function lerCampo', '\n}\n')}\nthis.f = lerCampo;`, ctx);
+    return ctx.f({ id: 'x', tipo, ...extra }, { querySelector: () => ({ value: digitado }) });
+  };
+  assert.strictEqual(ler('dinheiro', '1.234,56'), '1234.56');
+  assert.strictEqual(ler('dinheiro', 'R$ 10.000'), '10000');
+  assert.strictEqual(ler('numero', '0,00012345'), '0.00012345');
+  assert.strictEqual(ler('inteiro', '12'), 12);
+  assert.strictEqual(ler('dinheiro', '', { opcional: true }), '');
+  for (const [tipo, errado, extra] of [['dinheiro', 'abc'], ['dinheiro', '1,2,3'], ['dinheiro', '-5'], ['dinheiro', ''], ['dinheiro', '0', { positivo: true }], ['inteiro', '1,5'], ['dia', '32'], ['dia', '0']]) {
+    assert.throws(() => ler(tipo, errado, extra), (e) => e.campo === 'x', `${tipo} aceitou "${errado}"`);
+  }
 });
 
 test('24/10: o salvarReserva morto saiu (nada desenhava o botão, e gravava a data em UTC)', () => {

@@ -2,38 +2,23 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Finanças</title>
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
 
+<button type="button" class="pula" id="pula">Ir para o menu (tecla M)</button>
 <div class="barra-titulo"></div>
 
-<!-- A lateral do tema Designer: só o fundo com o relevo e o nome. Os botões
-     são a barra de abas que app.js desenha em #conteudo, fixada aqui por cima pelo CSS —
-     assim a navegação continua passando pelo mesmo clique delegado de sempre. -->
-<aside class="menu-lateral" aria-hidden="true">
-  <div class="marca"><strong>Finanças</strong><span>local-first</span></div>
-</aside>
-
-<div class="wrap">
-
-  <div class="topo">
-    <div>
-      <h1 id="titulo">Finanças</h1>
-      <div class="sub" id="periodo">carregando…</div>
-      <div class="agora" id="agora"></div>
-    </div>
-    <div style="display:flex;gap:8px">
-      <button id="btnImportar" class="primario">Importar extrato</button>
-      <button id="btnAtualizar">Atualizar</button>
-    </div>
-  </div>
-
-  <div id="conteudo"></div>
-
+<!-- O papel e a calculadora são desenhados por app.js; aqui fica só a moldura. -->
+<div id="app">
+  <div class="rolo"><main id="conteudo" tabindex="-1"></main></div>
+  <aside id="maquina" aria-label="Calculadora"></aside>
 </div>
+
+<div id="aviso" role="status"></div>
 
 <script src="app.js"></script>
 </body>

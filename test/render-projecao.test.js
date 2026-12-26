@@ -95,7 +95,7 @@ function domFalso(capturar) {
       get: (o, prop) =>
         prop in o ? o[prop] : typeof prop === 'string' ? () => undefined : undefined,
       set(o, prop, valor) {
-        if (prop === 'innerHTML' && o.id === 'conteudo') capturar(valor);
+        if (prop === 'innerHTML' && (o.id === 'conteudo' || o.id === 'maquina')) capturar(valor, o.id);
         o[prop] = valor;
         return true;
       },
@@ -120,6 +120,7 @@ function domFalso(capturar) {
 /** Desenha a aba pedida e devolve o HTML. `projecao` no payload, como o `main.js` monta. */
 async function desenharCom({ base, mes = null, aba = 'projecao' }) {
   let html = '';
+  const desenhado = {};
 
   const ponte = {
     painel: async (opcoes = {}) => ({
@@ -149,8 +150,9 @@ async function desenharCom({ base, mes = null, aba = 'projecao' }) {
     moradia: async () => ({ contas: [], categorias: [] }),
     vinculos: async () => ({ fila: { itens: [], total: 0 }, proventos: [], carteira: [], contas: [] }),
     caixinhas: async () => ({ caixinhas: [], total: 0 }),
-    preco3d: async () => ({ catalogo: [] }),
-    lancamentosDe: async () => [],
+    extrato: async (f) => agregado.extrato(base.lancamentos || [], f),
+    extratos: async () => ({ meses: [], linhas: [], faltam: [] }),
+    gmailEstado: async () => ({ conectado: false }),
   };
 
   const janela = {
@@ -160,8 +162,10 @@ async function desenharCom({ base, mes = null, aba = 'projecao' }) {
   };
   const contexto = vm.createContext({
     window: janela,
-    document: domFalso((v) => {
-      html = v;
+    // o papel e a calculadora são desenhados em separado: a tela é a soma dos dois
+    document: domFalso((v, id) => {
+      desenhado[id] = v;
+      html = `${desenhado.maquina || ''}${desenhado.conteudo || ''}`;
     }),
     console: { log() {}, error() {}, warn() {} },
     setTimeout,
@@ -178,7 +182,7 @@ async function desenharCom({ base, mes = null, aba = 'projecao' }) {
   janela.window = janela;
 
   vm.runInContext(CODIGO, contexto, { filename: 'app.js' });
-  vm.runInContext(`MES = ${JSON.stringify(mes)}; ABA = ${JSON.stringify(aba)};`, contexto);
+  vm.runInContext(`MES = ${JSON.stringify(mes)}; ABA = ${JSON.stringify(aba)}; SUB.inicio = 'Comprometido';`, contexto);
   await vm.runInContext('carregar()', contexto);
   return html;
 }
@@ -215,7 +219,7 @@ test('num mês futuro a fatura sai da tela e entram as parcelas contratadas', as
   assert.ok(!html.includes('Fatura do cartão'), 'a fatura de hoje vazou para setembro');
   assert.ok(html.includes('Parcelas do cartão'), 'a parcela contratada não apareceu');
   assert.strictEqual(p.parcelas, 320);
-  assert.ok(html.includes(brl(320)), 'o valor da parcela não está na tela');
+  assert.ok(html.includes('– 320,00'), 'o valor da parcela não está na tela');
   assert.ok(
     html.includes('ainda não tem fatura fechada'),
     'a ressalva do mês sem fatura desapareceu — o degrau entre os meses volta a ler como bug',
@@ -273,7 +277,7 @@ test('o valor da fonte vai para o campo em português, com vírgula', async () =
 
   // `type="number"` recusa a vírgula em pt-BR e devolve `value === ''`: "1500,50" chegava
   // ao núcleo como zero. Todo campo de dinheiro do app usa `inputmode="decimal"`.
-  assert.ok(html.includes('value="1500,50"'), 'o valor não saiu formatado em pt-BR');
+  assert.ok(html.includes('value="1.500,50"'), 'o valor não saiu formatado em pt-BR');
   assert.ok(html.includes('inputmode="decimal"'), 'o campo voltou a ser type=number');
   assert.ok(!html.includes('type="number"'), 'sobrou um campo de dinheiro em type=number');
 });

@@ -35,6 +35,7 @@ test('cada filtro separa o que promete', () => {
   assert.deepStrictEqual(ids(extrato(LISTA(), { tipo: 'entre' })), ['d']);
   assert.deepStrictEqual(ids(extrato(LISTA(), { tipo: 'sem' })), ['c'], 'interna não conta como sem categoria');
   assert.deepStrictEqual(ids(extrato(LISTA(), { conta: 'Banco B' })), ['c']);
+  assert.deepStrictEqual(ids(extrato(LISTA(), { categoria: 'Saúde' })), ['a'], 'a categoria é exata');
   assert.throws(() => extrato(LISTA(), { tipo: 'outro' }), /tipo inválido/);
 });
 

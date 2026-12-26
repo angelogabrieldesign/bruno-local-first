@@ -87,7 +87,7 @@ function criarJanela() {
     minHeight: 640,
     title: NOME_APP,
     icon: iconePersonalizado() || undefined,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#16141A' : '#F8F7FA',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#06140c' : '#a8f0bf',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -761,6 +761,14 @@ ipcMain.handle('mesclarCategorias', (_e, { nomes, nomeFinal }) => {
 });
 
 /** Move uma categoria para outro grupo (usado pelo arrastar-e-soltar). */
+ipcMain.handle('criarCategoria', (_e, dados) => {
+  const base = store.carregar();
+  catalogo.garantir(base);
+  const r = catalogo.criar(base, dados);
+  store.salvar(base);
+  return r;
+});
+
 ipcMain.handle('moverCategoria', (_e, { nome, grupo }) => {
   const base = store.carregar();
   const cat = catalogo.moverParaGrupo(base, { nome, grupo });
@@ -859,6 +867,10 @@ function mexerNoFinanciamento(acao) {
 
 ipcMain.handle('definirReserva', (_e, { valor }) =>
   mexerNoFinanciamento((b) => financiamento.definirReserva(b, valor)),
+);
+
+ipcMain.handle('finNome', (_e, { nome }) =>
+  mexerNoFinanciamento((b) => financiamento.definirNome(b, nome)),
 );
 
 ipcMain.handle('finParcela', (_e, { valor }) =>

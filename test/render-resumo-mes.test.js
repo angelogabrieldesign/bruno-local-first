@@ -34,7 +34,7 @@ const CODIGO = fs.readFileSync(path.join(RAIZ, 'src/ui/render/app.js'), 'utf8');
 const brl = (n) => (n ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /** O total que o card do topo mostra, extraído do HTML. */
-const totalNaTela = (html) => (html.match(/<div class="mini-num num neg">([^<]*)<\/div>/) || [])[1];
+const totalNaTela = (html) => (html.match(/<span id="devido">([^<]*)<\/span>/) || [])[1];
 
 /**
  * Uma base fictícia, reduzida ao que este card lê.
@@ -145,7 +145,7 @@ function domFalso(capturar) {
       get: (o, prop) =>
         prop in o ? o[prop] : typeof prop === 'string' ? () => undefined : undefined,
       set(o, prop, valor) {
-        if (prop === 'innerHTML' && o.id === 'conteudo') capturar(valor);
+        if (prop === 'innerHTML' && (o.id === 'conteudo' || o.id === 'maquina')) capturar(valor, o.id);
         o[prop] = valor;
         return true;
       },
@@ -176,6 +176,7 @@ function domFalso(capturar) {
  */
 async function desenharCom({ base, mes = null, resumoVazio = false }) {
   let html = '';
+  const desenhado = {};
 
   const ponte = {
     painel: async (opcoes = {}) => ({
@@ -211,8 +212,9 @@ async function desenharCom({ base, mes = null, resumoVazio = false }) {
     moradia: async () => ({ contas: [], categorias: [] }),
     vinculos: async () => ({ fila: { itens: [], total: 0 }, proventos: [], carteira: [], contas: [] }),
     caixinhas: async () => ({ caixinhas: [], total: 0 }),
-    preco3d: async () => ({ catalogo: [] }),
-    lancamentosDe: async () => [],
+    extrato: async (f) => agregado.extrato(base.lancamentos || [], f),
+    extratos: async () => ({ meses: [], linhas: [], faltam: [] }),
+    gmailEstado: async () => ({ conectado: false }),
   };
 
   const janela = {
@@ -222,8 +224,10 @@ async function desenharCom({ base, mes = null, resumoVazio = false }) {
   };
   const contexto = vm.createContext({
     window: janela,
-    document: domFalso((v) => {
-      html = v;
+    // o papel e a calculadora são desenhados em separado: a tela é a soma dos dois
+    document: domFalso((v, id) => {
+      desenhado[id] = v;
+      html = `${desenhado.maquina || ''}${desenhado.conteudo || ''}`;
     }),
     console: { log() {}, error() {}, warn() {} },
     setTimeout,
@@ -240,7 +244,7 @@ async function desenharCom({ base, mes = null, resumoVazio = false }) {
   janela.window = janela;
 
   vm.runInContext(CODIGO, contexto, { filename: 'app.js' });
-  vm.runInContext(`MES = ${JSON.stringify(mes)}; ABA = 'inicio';`, contexto);
+  vm.runInContext(`MES = ${JSON.stringify(mes)}; ABA = 'inicio'; SUB.inicio = 'Comprometido';`, contexto);
   await vm.runInContext('carregar()', contexto);
   return html;
 }
@@ -335,7 +339,7 @@ test('em julho o total é só a moradia — cartão e financiamento saem', async
   assert.strictEqual(totalNaTela(html), brl(r.moradia.custoDoMes));
   assert.strictEqual(totalNaTela(html), brl(1820));
   assert.ok(r.financiamento.liquidoADesembolsar > 0, 'sem saldo devedor este teste não prova nada');
-  assert.ok(html.includes('>moradia<'), 'a legenda do card não virou "moradia"');
+  assert.ok(html.includes('<small>moradia</small>'), 'a legenda do card não virou "moradia"');
 
   // Não aparecem, e não aparecem como zero: zero diria "não deve nada" quando o fato é
   // "o app não guarda esse dado por mês".
@@ -424,7 +428,7 @@ test('set/26 não tem lançamento nenhum, e mesmo assim o rótulo sai por extens
   assert.ok(!html.includes('Previsto para 2026-09'), 'o mês saiu cru: `rotuloDoMes` foi esquecido');
 
   // E o card de Saldo, que usa `periodo`, continua exatamente como era.
-  assert.ok(html.includes('Saldo · 2026-09'), '`periodo` mudou — o card de Saldo não é desta story');
+  assert.ok(html.includes('Sobra em setembro'), '`periodo` mudou — o card de Saldo não é desta story');
 });
 
 test('o previsto de setembro é moradia + assinaturas', async () => {
@@ -495,7 +499,7 @@ test('mês passado sem moradia mostra R$ 0,00 COM explicação', async () => {
    * que a fatura e o financiamento não estavam ali.
    */
   assert.strictEqual(totalNaTela(html), brl(0));
-  assert.ok(html.includes('O que está comprometido'), 'o card sumiu junto com a lista');
+  assert.ok(html.includes('data-sub="Comprometido"'), 'o card sumiu junto com a lista');
   assert.ok(html.includes(RESSALVA_ESTOQUE), 'e o zero ficou sem explicação');
   assert.ok(!html.includes(RESSALVA_SEM_LASTRO), 'sem contas de moradia não há estimativa a ressalvar');
 });

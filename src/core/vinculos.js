@@ -495,20 +495,26 @@ function proventosDe(base, codigo) {
 
   const entradas = [...doExtrato, ...aMao].sort((a, b) => (a.data < b.data ? 1 : -1));
 
-  const porMes = new Map();
-  for (const e of entradas) porMes.set(e.mes, arred((porMes.get(e.mes) || 0) + e.valor));
+  // Provento com data futura aparece na lista, para dar para corrigir, mas só soma no dia em que
+  // cai: antes disso ele está na agenda, e "já recebeu" não pode contar o que não chegou.
+  const hoje = tempo.hoje();
+  const jaCairam = entradas.filter((e) => e.data <= hoje);
+  for (const e of entradas) if (e.data > hoje) e.futuro = true;
 
-  const total = arred(entradas.reduce((s, e) => s + e.valor, 0));
+  const porMes = new Map();
+  for (const e of jaCairam) porMes.set(e.mes, arred((porMes.get(e.mes) || 0) + e.valor));
+
+  const total = arred(jaCairam.reduce((s, e) => s + e.valor, 0));
   const investido = investidoEmReais(base, item);
 
   return {
     codigo,
-    n: entradas.length,
+    n: jaCairam.length,
     total,
     entradas,
     meses: [...porMes.entries()].sort().map(([mes, valor]) => ({ mes, valor })),
     media: porMes.size ? arred(total / porMes.size) : 0,
-    ultimo: entradas[0] || null,
+    ultimo: jaCairam[0] || null,
     yieldSobreAplicado: investido > 0 ? Math.round((total / investido) * 10000) / 100 : null,
   };
 }

@@ -13,7 +13,7 @@
  * mais apagado que os menos urgentes.
  *
  *   node scripts/preview-telas.js                    # usa o estilo.css do projeto
- *   CSS=/caminho/outro.css node scripts/preview-telas.js
+ *   CSS=/caminho/outro.css TEMA=escuro node scripts/preview-telas.js
  *
  * Depois, para PNG: `npx electron scripts/preview-png.js [escuro]`
  *
@@ -139,7 +139,7 @@ const ponte = {
     return investimentos.panorama(base.lancamentos, { mes: mes || null });
   },
   proventos: async () => vinculos.proventos(store.carregar()),
-  lancamentosDe: async () => [],
+  extrato: async (f) => agregado.extrato(carregarProcessado().lancamentos, f),
   raiox: async ({ mes } = {}) => {
     const base = carregarProcessado();
     return nucleo('aggregate/raiox').raiox(base, { categorias: catalogo.garantir(base), mes: mes || tempo.mesAtual() });
@@ -185,8 +185,7 @@ function elementoFalso(id = '') {
     get: (o, prop) => (prop in o ? o[prop] : typeof prop === 'string' ? () => undefined : undefined),
     set(o, prop, valor) {
       if (prop === 'innerHTML' && o.id === 'conteudo') capturado = valor;
-      // blocos que se desenham depois, dentro do conteúdo (aba Configuração)
-      if (prop === 'innerHTML' && o.id && o.id !== 'conteudo') blocos.set(o.id, valor);
+      if (prop === 'innerHTML' && o.id === 'maquina') calculadora = valor;
       o[prop] = valor;
       return true;
     },
@@ -194,7 +193,7 @@ function elementoFalso(id = '') {
 }
 
 const cacheEl = new Map();
-const blocos = new Map();
+let calculadora = '';
 const documentoFalso = {
   getElementById(id) {
     if (!cacheEl.has(id)) cacheEl.set(id, elementoFalso(id));
@@ -225,11 +224,10 @@ const ABAS = [
 async function main() {
   const codigo = fs.readFileSync(path.join(RAIZ, 'src/ui/render/app.js'), 'utf8');
   // O CSS vai embutido numa página em `.preview/`, então os caminhos relativos a
-  // `src/ui/render/` (fontes e fundos do tema Designer) são refeitos para lá.
+  // `src/ui/render/` (as fontes) são refeitos para lá.
   const css = fs
     .readFileSync(process.env.CSS || path.join(RAIZ, 'src/ui/render/estilo.css'), 'utf8')
-    .replaceAll("url('fontes/", "url('../src/ui/render/fontes/")
-    .replaceAll("url('../../../assets/", "url('../assets/");
+    .replaceAll("url('fontes/", "url('../src/ui/render/fontes/");
 
   const janela = {
     financas: ponte,
@@ -271,14 +269,12 @@ async function main() {
       await vm.runInContext('carregar()', contexto);
       await new Promise((r) => setTimeout(r, 50));
       if (!capturado) throw new Error('nada foi renderizado');
-      for (const [id, html] of blocos) capturado = capturado.replace(`id="${id}"></div>`, `id="${id}">${html}</div>`);
       fs.writeFileSync(
         path.join(SAIDA, `${aba}.html`),
-        `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+        `<!doctype html><html lang="pt-BR" data-tema="${process.env.TEMA || 'claro'}"><head><meta charset="utf-8">
 <title>${rotulo}</title><style>${css}</style></head>
-<body><aside class="menu-lateral"><div class="marca"><strong>Finanças</strong><span>local-first</span></div></aside><div class="wrap"><div class="topo"><div><h1>${rotulo}</h1>
-<div class="sub">preview — dados da base desta máquina</div></div></div>
-<div id="conteudo">${capturado}</div></div></body></html>`,
+<body><div class="barra-titulo"></div><div id="app"><div class="rolo"><main id="conteudo">${capturado}</main></div>
+<aside id="maquina">${calculadora}</aside></div></body></html>`,
       );
       feitas.push(`  ${aba} — ${(capturado.length / 1024).toFixed(0)} KB`);
     } catch (erro) {

@@ -11,9 +11,8 @@
  * despercebidas por semanas — é o mesmo formato do defeito do `.gitignore` que o QA achou:
  * a garantia não existia porque ninguém tinha escrito o teste.
  *
- * As sete que faltavam foram escritas. A lista abaixo guarda só as duas que
- * NÃO são dívida: classes usadas como gancho de JavaScript, cujo estilo vem de outra classe
- * no mesmo elemento. O teste existe para impedir que a lista cresça com dívida de verdade.
+ * A lista abaixo guarda só o que NÃO é dívida: classe usada como gancho de JavaScript, cujo
+ * estilo vem de outra regra. O teste existe para impedir que a lista cresça com dívida de verdade.
  */
 
 const { test } = require('node:test');
@@ -33,11 +32,8 @@ const CSS = fs.readFileSync(path.join(RAIZ, 'src/ui/render/estilo.css'), 'utf8')
  * chute de quem passou por aqui.
  */
 const DIVIDA_CONHECIDA = new Set([
-  // Ganchos de `querySelector()` em `app.js`, não classes de estilo: o visual delas vem
-  // de `.passo` e `.ed-linha`, que existem. Não são dívida — são o uso legítimo de uma
-  // classe como seletor, e por isso ficam aqui em vez de ganharem uma regra vazia.
-  'passo-grupo', // app.js: item.querySelector('.passo-grupo')
-  'ed-fixa', //     app.js: editor.querySelector('.ed-fixa')
+  // gancho de `querySelectorAll('#lista .lista > .ln')`: o visual vem de `ul` e de `.ln`
+  'lista',
 ]);
 
 function classesUsadas() {
@@ -98,32 +94,4 @@ test('a dívida de CSS não cresce, e some da lista quando é paga', () => {
     [],
     `estas já não são usadas no HTML e podem sair da DIVIDA_CONHECIDA: ${jaRemovidas.join(', ')}`,
   );
-});
-
-test('as dez que o gate corrigiu têm regra de verdade', () => {
-  const definidas = classesDefinidas();
-  const corrigidas = [
-    'card-cab', 'ink3', 'cards-2', // achadas depois
-    'cd-aviso', 'acoes', 'pf-grupo', 'lista-mini', 'lm-l', 'tw', // as sete do gate
-  ];
-  for (const c of corrigidas) {
-    assert.ok(definidas.has(c), `.${c} voltou a ficar sem regra no CSS`);
-  }
-});
-
-test('a lateral do tema Designer não reusa `.lateral` nem fixa `.abas` sem `.menu`', () => {
-  // `.lateral` é o topo de cinco telas (Painel, Moradia, Projeção, Caixinha, Financiamento);
-  // redeclará-la desmontou essas telas uma vez. E `.abas` sozinha também é a
-  // sub-navegação de Cartões: fixar a classe inteira a jogaria na lateral.
-  const camada = CSS.slice(CSS.indexOf('/* ── Designer'));
-  assert.ok(camada.length < CSS.length, 'a camada Designer existe');
-  assert.ok(/\.menu-lateral\s*\{/.test(camada), 'a lateral tem nome próprio');
-  assert.ok(!/(^|[\s,}])\.lateral\b/.test(camada), 'e a camada não mexe em `.lateral`');
-  assert.ok(/\.abas\.menu\s*\{[^}]*position:\s*fixed/.test(CSS), 'o menu é fixado pela classe `menu`');
-  for (const m of CSS.matchAll(/(^|\})\s*([^{}]+)\{([^}]*)\}/g)) {
-    const seletores = m[2].split(',').map((s) => s.trim());
-    if (/position:\s*fixed/.test(m[3])) {
-      assert.ok(!seletores.includes('.abas'), '`.abas` sem `.menu` não pode ser fixada');
-    }
-  }
 });

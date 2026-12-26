@@ -5,7 +5,6 @@
 | `icone.svg` | A arte original do ícone: o Bruno, personagem do app. Regerar a partir dela, não do PNG. |
 | `icone.png` | 1024×1024 com alfa. É o que `iconePersonalizado()` em `src/ui/main.js` procura, por caminho fixo. Renomear quebra o ícone da janela. |
 | `icone.icns` | Para empacotar o app do Mac. Gerado a partir do PNG com `iconutil`. |
-| `designer/fundo-grade-claro.png`, `designer/fundo-topografico.png` | Fundos da janela e da lateral. Desenho original de Ângelo Gabriel Designer, sob a mesma licença do app. |
 
 ## Como regerar
 

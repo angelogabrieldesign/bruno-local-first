@@ -116,6 +116,8 @@ function deAssinaturas(base) {
       area: 'assinaturas',
       titulo: a.nome,
       detalhe: cartoes.get(a.cartaoId) || null,
+      // já vem dentro da fatura do cartão: somar as duas coisas conta a mesma dívida duas vezes
+      noCartao: cartoes.has(a.cartaoId),
       valor: arred(a.valor),
       data: tempo.proximoDiaDoMes(Number(a.diaCobranca)),
       recorrente: true,
@@ -321,6 +323,8 @@ function agenda(base, { dias = 45 } = {}) {
     vencidos,
     proximos7: seteDias,
     proximos30: trintaDias,
+    /** O que sai mesmo da conta em 30 dias: a assinatura cobrada no cartão já está na fatura. */
+    aPagar30: arred(trintaDias.filter((i) => !i.noCartao).reduce((s, i) => s + i.valor, 0)),
     totalVencido: arred(vencidos.reduce((s, i) => s + i.valor, 0)),
     total7: arred(seteDias.reduce((s, i) => s + i.valor, 0)),
     total30: arred(trintaDias.reduce((s, i) => s + i.valor, 0)),

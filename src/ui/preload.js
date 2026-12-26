@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('financas', {
   faturaDesfazer: (d) => ipcRenderer.invoke('faturaDesfazer', d),
 
   // financiamento: tudo informado pelo usuário, nada estimado
+  finNome: (d) => ipcRenderer.invoke('finNome', d),
   finParcela: (d) => ipcRenderer.invoke('finParcela', d),
   finSaldo: (d) => ipcRenderer.invoke('finSaldo', d),
   finPrazo: (d) => ipcRenderer.invoke('finPrazo', d),
@@ -89,6 +90,7 @@ contextBridge.exposeInMainWorld('financas', {
   proventoRemover: (d) => ipcRenderer.invoke('proventoRemover', d),
   categoriasPara: (dados) => ipcRenderer.invoke('categoriasPara', dados),
   grupos: (dados) => ipcRenderer.invoke('grupos', dados),
+  criarCategoria: (dados) => ipcRenderer.invoke('criarCategoria', dados),
   editarCategoria: (dados) => ipcRenderer.invoke('editarCategoria', dados),
   removerCategoria: (dados) => ipcRenderer.invoke('removerCategoria', dados),
   moverCategoria: (dados) => ipcRenderer.invoke('moverCategoria', dados),

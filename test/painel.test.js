@@ -2294,3 +2294,18 @@ test('o "Faltam" não fica negativo, nem nasce do nada sem prazo informado', () 
   finMod.registrarPagamento(base, { em: '2026-11-21' });
   assert.strictEqual(base.financiamento.parcelasRestantes, 0);
 });
+
+test('o programa de benefícios pode ser digitado pela pessoa, com os números do banco dela', () => {
+  const base = { cartoes: [{ id: 'c1' }], assinaturas: [{ id: 'a', nome: 'Netflix', valor: 40, cartaoId: 'c1' }, { id: 'b', nome: 'Academia', valor: 100, cartaoId: 'c1' }] };
+  const definir = (d) => beneficios.definirPrograma(base, { cartaoId: 'c1', programa: 'Meu Banco', ...d });
+  definir({ mensalidade: '49.90', numeros: { cashbackPadrao: '1', cashbackAssinaturas: '5', gastoParaIsencao: '2000' } });
+  const p = beneficios.programaDe(base, 'c1');
+  assert.deepStrictEqual([p.nome, p.cashbackPadrao, p.cashbackAssinaturas, p.mensalidade, p.isencao.gastoMensal], ['Meu Banco', 1, 5, 49.9, 2000]);
+  beneficios.aplicarAAssinaturas(base, { cartaoId: 'c1' });
+  assert.deepStrictEqual(base.assinaturas.map((a) => a.cashback), [5, 1]);
+  assert.strictEqual(beneficios.situacaoPrograma(base, 'c1', { gastoMensal: 500 }).isento, false, 'sem mínimo de investimento informado, não isenta por ele');
+  definir({ numeros: { cashbackPadrao: '1.5' } });
+  assert.strictEqual(beneficios.programaDe(base, 'c1').cashbackAssinaturas, 1.5);
+  assert.throws(() => definir({ numeros: { cashbackPadrao: 'abc' } }), /inválido/);
+  assert.throws(() => definir({}), /desconhecido/, 'nome sem números continua recusado');
+});
