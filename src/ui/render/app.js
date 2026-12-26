@@ -89,6 +89,7 @@ let ABA = 'inicio';
 let MES = null; // null = todo o período
 let MES_MORADIA = null; // a casa tem mês próprio: dá para corrigir um mês que não tem extrato
 let VEZ = 0; // cada carga ganha um número; a que chega atrasada é descartada
+let PEDIDA = null; // a aba que a pessoa pediu e cujos dados ainda estão vindo: `{ aba, sub }`
 let FALHA = null; // a base não abriu
 let MENU_ABERTO = false; // só na janela estreita, onde as teclas ficam recolhidas
 
@@ -162,30 +163,45 @@ const PRECISA = {
 /* ─────────────────────────── carregar e desenhar ─────────────────────────── */
 
 /**
- * Relê tudo o que a tela aberta mostra e redesenha.
+ * Relê tudo o que a tela mostra e redesenha.
  *
  * Toda gravação termina aqui, em vez de cada uma remendar o próprio pedaço: o visor, as teclas e o
  * papel leem fontes diferentes, e um remendo esquecido deixava um número velho ao lado do novo.
+ *
+ * A aba pedida só vira a aba aberta quando os dados dela chegam. Trocar antes deixava um instante
+ * com a aba nova e os dados da velha, e um clique nesse instante quebrava a tela.
  */
 async function carregar() {
   const vez = ++VEZ;
+  const aba = PEDIDA?.aba || ABA;
   try {
     const d = await api.painel({ mes: MES });
-    const x = await buscarDaAba(ABA);
+    const x = await buscarDaAba(aba);
     if (vez !== VEZ) return;
     D = d;
     X = x;
     FALHA = null;
   } catch (erro) {
     if (vez !== VEZ) return;
-    if (D) {
-      avisar(erro?.message || 'não consegui carregar os dados', { erro: true });
-      return false;
-    }
+    PEDIDA = null;
+    if (D) return avisar(erro?.message || 'não consegui carregar os dados', { erro: true });
     FALHA = { texto: erro?.message || 'erro desconhecido', onde: await Promise.resolve(api.onde?.()).catch(() => null) };
+    return desenhar();
   }
+  const chegou = PEDIDA;
+  PEDIDA = null;
+  if (!chegou) return desenhar();
+  if (aba !== ABA) {
+    ABERTOS.clear();
+    SELECIONADAS.clear();
+    BUSCA_CATEGORIA = '';
+  }
+  ABA = aba;
+  if (chegou.sub) SUB[aba] = chegou.sub;
+  MENU_ABERTO = false;
   desenhar();
-  return !FALHA;
+  el('conteudo').scrollTop = 0;
+  el('conteudo').focus?.({ preventScroll: true });
 }
 
 async function buscarDaAba(aba) {
@@ -208,25 +224,10 @@ async function iniciar() {
   await carregar();
 }
 
-async function irPara(aba, sub = null) {
-  const [abaAntes, subAntes] = [ABA, SUB[aba]];
-  if (aba !== ABA) {
-    limparFiltros();
-    ABERTOS.clear();
-    SELECIONADAS.clear();
-    BUSCA_CATEGORIA = '';
-  }
-  ABA = aba;
-  if (sub) SUB[aba] = sub;
-  MENU_ABERTO = false;
-  if ((await carregar()) === false && D) {
-    // a aba não abriu: volta para a que estava, em vez de ficar numa tela sem dados
-    ABA = abaAntes;
-    SUB[aba] = subAntes;
-    return desenhar();
-  }
-  if (el('conteudo')) el('conteudo').scrollTop = 0;
-  el('conteudo')?.focus?.({ preventScroll: true });
+function irPara(aba, sub = null) {
+  if (aba !== ABA) limparFiltros();
+  PEDIDA = { aba, sub };
+  return carregar();
 }
 
 function limparFiltros() {
@@ -242,7 +243,8 @@ function limparFiltros() {
 function seletorDe(no) {
   if (!no || !no.dataset) return null;
   if (no.id) return `#${CSS.escape(no.id)}`;
-  const dados = Object.entries(no.dataset);
+  // o mês do passo muda a cada clique: com ele no seletor, a seta não se reencontrava
+  const dados = Object.entries(no.dataset).filter(([k]) => k !== 'mes');
   if (!dados.length) return null;
   return dados.map(([k, v]) => `[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${CSS.escape(v)}"]`).join('');
 }
@@ -273,6 +275,9 @@ const num = (n) => Math.abs(Number(n) || 0).toLocaleString('pt-BR', { minimumFra
 /** Com sinal, nas linhas do papel: o R$ fica só nos totais. */
 const comSinal = (n) => `${n < -0.004 ? '– ' : '+ '}${num(n)}`;
 const seNegativo = (n) => `${n < -0.004 ? '– ' : ''}${num(n)}`;
+/** Sem centavos, só em cima das barras de 12 meses, onde o número inteiro não cabe. */
+const inteiro = (n) => Math.round(n).toLocaleString('pt-BR').replace('-', '– ');
+const topoDaBarra = (n, colunas) => (colunas > 7 ? inteiro(n) : seNegativo(n));
 const porcento = (n) => (n === null || n === undefined ? '—' : `${Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`);
 const plural = (n, um, muitos) => `${n} ${n === 1 ? um : muitos}`;
 const semAcento = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -393,7 +398,7 @@ function leitura() {
     case 'inicio': {
       if (p === 'O que vence') {
         const a = D.agenda || {};
-        return { rosto: 'parado', rotulo: 'A pagar em 30 dias', valor: brl(a.aPagar30), linhas: [`${brl(a.total7)} em 7 dias`, a.totalEntradas30 ? `A receber ${brl(a.totalEntradas30)}` : ''] };
+        return { rosto: 'parado', rotulo: 'A pagar em 30 dias', valor: brl(a.aPagar30), linhas: [`${brl(a.aPagar7)} em 7 dias`, a.totalEntradas30 ? `A receber ${brl(a.totalEntradas30)}` : ''] };
       }
       const falta = t.saldo < 0;
       return { rosto: falta ? 'triste' : 'parado', rotulo: `${falta ? 'Faltou' : MES ? 'Sobra' : 'Sobrou'} em ${nomeMes(MES)}`, valor: brl(Math.abs(t.saldo)), negativo: falta, linhas: [`Entrou ${brl(t.entrada)}`, `Saiu ${brl(t.saida)}`] };
@@ -596,7 +601,7 @@ function listaDoExtrato() {
       linha({
         data: tempoCurto(l.data),
         nome: esc(l.contraparte || l.operacao || '(sem nome)'),
-        detalhe: `${l.interna ? 'Entre suas contas · ' : `<button type="button" class="lk"${dados({ form: 'categoriaDoLancamento', id: l.id })}>${esc(l.categoria || 'Sem categoria')}</button>`} <span class="ct" title="${esc(l.operacao)}">${esc(l.conta)}</span>`,
+        detalhe: `${l.interna ? '<span class="lk parado">Entre suas contas</span>' : `<button type="button" class="lk"${dados({ form: 'categoriaDoLancamento', id: l.id })} title="Trocar a categoria: ${esc(l.categoria || 'sem categoria')}">${esc(l.categoria || 'Sem categoria')}</button>`} <span class="ct" title="${esc(l.operacao)}">${esc(l.conta)}</span>`,
         valor: comSinal(l.valor),
         classe: `${l.interna ? 'int' : l.valor > 0 ? 'mais' : ''} ${!l.interna && !l.categoria ? 'sem' : ''}`,
       }),
@@ -606,19 +611,32 @@ function listaDoExtrato() {
 
 /** Saídas por grupo, abrindo até o lançamento. Já vem líquido: estorno desconta do gasto. */
 function paraOndeVai() {
-  if (!D.grupos.length) return vazio(`Nenhuma saída em ${nomeMes(MES)}.`, 'Escolha outro mês para ver para onde o dinheiro foi.');
-  const soma = D.grupos.reduce((s, g) => s + Math.max(0, g.total), 0) || 1;
-  const maior = Math.max(...D.grupos.map((g) => g.total), 1);
-  const grupos = D.grupos
+  // o que não tem categoria sai da soma dos grupos e entra na linha dele, só com o que saiu
+  const comCategoria = D.grupos
     .map((g) => {
-      const aberto = ABERTOS.has(g.grupo);
-      return `<li class="gr"><button type="button" class="gh"${dados({ acao: 'abrir', id: g.grupo })} aria-expanded="${aberto}"><strong>${esc(g.grupo)}</strong>${barra((g.total / maior) * 100)}<span>${Math.round((Math.max(0, g.total) / soma) * 100)}%</span><b>${seNegativo(g.total)}</b></button>${
-        aberto
-          ? lista(g.categorias.map((c) => linha({ nome: esc(c.categoria), detalhe: plural(c.n, 'lançamento', 'lançamentos'), valor: seNegativo(c.total), acoes: leve('Ver no extrato', { acao: 'verCategoria', id: c.categoria }) })))
-          : ''
-      }</li>`;
+      const categorias = g.categorias.filter((c) => c.categoria !== '(a classificar)');
+      const solto = g.categorias.find((c) => c.categoria === '(a classificar)');
+      return { ...g, categorias, total: g.total - (solto?.total || 0) };
     })
-    .join('');
+    .filter((g) => g.categorias.length);
+  const s = D.semCategoria || { saiu: 0, nSaiu: 0 };
+  if (!comCategoria.length && !s.nSaiu) return vazio(`Nenhuma saída em ${nomeMes(MES)}.`, 'Escolha outro mês para ver para onde o dinheiro foi.');
+  const soma = comCategoria.reduce((t, g) => t + g.total, 0) + s.saiu;
+  const positivo = comCategoria.reduce((t, g) => t + Math.max(0, g.total), 0) + s.saiu || 1;
+  const maior = Math.max(...comCategoria.map((g) => g.total), s.saiu, 1);
+  const cabecaDoGrupo = (nome, valor, atributos, classe = '') => `<button type="button" class="gh ${classe}"${atributos}><strong>${esc(nome)}</strong>${barra((valor / maior) * 100)}<span>${Math.round((Math.max(0, valor) / positivo) * 100)}%</span><b>${seNegativo(valor)}</b></button>`;
+  const grupos =
+    comCategoria
+      .map((g) => {
+        const aberto = ABERTOS.has(g.grupo);
+        return `<li class="gr">${cabecaDoGrupo(g.grupo, g.total, `${dados({ acao: 'abrir', id: g.grupo })} aria-expanded="${aberto}"`)}${
+          aberto
+            ? lista(g.categorias.map((c) => linha({ nome: esc(c.categoria), detalhe: plural(c.n, 'lançamento', 'lançamentos'), valor: seNegativo(c.total), acoes: leve('Ver no extrato', { acao: 'verCategoria', id: c.categoria }) })))
+            : ''
+        }</li>`;
+      })
+      .join('') + (s.nSaiu ? `<li class="gr">${cabecaDoGrupo('Sem categoria', s.saiu, `${dados({ acao: 'verCategoria', id: '(a classificar)' })} title="Ver no extrato"`, 'solto')}</li>` : '');
+  const diferenca = D.totais.saida - soma;
   const r = D.renda;
   const entrou = [
     ['Renda fixa', r.fixa, 'Salário e recorrente'],
@@ -627,7 +645,8 @@ function paraOndeVai() {
     ['Entre contas e Pix', r.neutro, 'Trânsito, não é ganho'],
     ['Sem classificar', r.naoDefinida, 'Precisa de categoria'],
   ].filter(([, v]) => v > 0);
-  return `<ul class="lista">${grupos}</ul>${total(`Saiu em ${nomeMes(MES)}, já sem os estornos`, brl(D.grupos.reduce((s, g) => s + g.total, 0)))}
+  return `<ul class="lista">${grupos}</ul>${total(`Saiu em ${nomeMes(MES)}`, brl(soma))}
+  ${Math.abs(diferenca) >= 0.01 ? nota(`O visor mostra ${brl(D.totais.saida)}. A diferença de ${brl(Math.abs(diferenca))} são estornos, que aqui já descontam do gasto.`) : ''}
   ${D.maioresSaidas?.length ? `<h2>Quem mais recebeu</h2>${lista(D.maioresSaidas.map((c) => linha({ nome: esc(c.contraparte), detalhe: plural(c.n, 'vez', 'vezes'), valor: num(c.total), acoes: leve('Ver no extrato', { acao: 'verNome', id: c.contraparte }) })))}` : ''}
   ${entrou.length ? `<h2>O que entrou</h2>${lista(entrou.map(([n, v, d]) => linha({ nome: n, detalhe: d, valor: num(v) })))}${total('Entrou', brl(r.total))}${r.fatiaDeRenda !== null && r.fatiaDeRenda !== undefined && r.fatiaDeRenda < 100 ? nota(`${r.fatiaDeRenda}% do que entrou na conta é renda de verdade. O resto é dinheiro em trânsito ou voltando.`) : ''}` : ''}`;
 }
@@ -673,7 +692,7 @@ function oQueVence() {
 function mesAMes() {
   if (!D.fluxo.length) return vazio('Ainda não há meses para comparar.', 'Eles aparecem conforme os extratos entram.');
   const meses = D.fluxo.slice(-12);
-  return `${barras(meses.map((f) => ({ mes: f.mes, rotulo: esc(f.rotulo), topo: seNegativo(f.saldo), valores: [f.entrada, f.saida] })), MES)}
+  return `${barras(meses.map((f) => ({ mes: f.mes, rotulo: esc(f.rotulo), topo: topoDaBarra(f.saldo, meses.length), valores: [f.entrada, f.saida] })), MES)}
   <p class="leg"><i class="s0"></i>Entrou <i class="s1"></i>Saiu. O número em cima é o que sobrou. Clique num mês para abrir o extrato dele.</p>
   ${lista(
     D.fluxo.slice().reverse().map((f) =>
@@ -777,15 +796,15 @@ function rendaDoMes(r) {
   const m = r.meta;
   const conta = (sinal, valor, nome, detalhe, classe = '') => `<li class="${classe}"><i>${sinal}</i><b>${valor}</b><div><strong>${nome}</strong><small>${detalhe}</small></div></li>`;
   return `${(r.alertas || []).map((a) => recado(`<strong>${esc(a.texto)}</strong>`, a.nivel === 'critico' ? 'men' : '')).join('')}
-  <ol class="arm">${!l.das && !l.ficouNaPJ ? conta('', seNegativo(l.liquido), 'Renda líquida', 'Tudo o que entrou em categoria de renda. Não há imposto nem saldo de PJ para descontar') : `${conta('', num(l.bruto), 'Entrou de renda', 'Só o que está em categoria de renda')}${l.das ? conta('–', num(l.das), 'Imposto do MEI', 'O DAS do mês') : ''}${l.ficouNaPJ ? conta('–', num(l.ficouNaPJ), 'Ficou na conta PJ', 'Ainda não passou para a sua conta') : ''}${conta('=', seNegativo(l.liquido), 'Renda líquida', 'É o que você ganhou de verdade', 'r')}`}</ol>
-  ${nota(`A fórmula, para o número não mudar de sentido: ${esc(l.formula)}.`)}
+  <ol class="arm">${!l.das && !l.ficouNaPJ ? conta('', seNegativo(l.liquido), 'Renda líquida', 'Tudo o que entrou em categoria de renda') : `${conta('', num(l.bruto), 'Entrou de renda', 'Só o que está em categoria de renda')}${l.das ? conta('–', num(l.das), 'Imposto do MEI', 'O DAS do mês') : ''}${l.ficouNaPJ ? conta('–', num(l.ficouNaPJ), 'Ficou na conta PJ', 'Ainda não passou para a sua conta') : ''}${conta('=', seNegativo(l.liquido), 'Renda líquida', 'É o que você ganhou de verdade', 'r')}`}</ol>
+  ${l.das || l.ficouNaPJ || r.mei?.temConta ? nota(`A fórmula, para o número não mudar de sentido: ${esc(l.formula)}.`) : ''}
   <h2>Meta de renda <small>${esc(mesCurtoTela(r.mes))}</small></h2>${barra(m.percentual)}
   ${lista([
     linha({ nome: `${m.percentual || 0}% da meta`, detalhe: `${brl(m.confirmado)} de ${brl(m.alvo)}${m.degrau && m.alvo !== m.alvoFinal ? `, degrau rumo a ${brl(m.alvoFinal)}` : ''}${m.emAndamento ? '. Mês em andamento' : ''}`, acoes: leve('Mudar a meta', { form: 'meta' }) }),
     m.lancado === null ? '' : linha({ nome: 'Lançado por você no plano', detalhe: 'O que você espera receber, na Projeção', valor: num(m.lancado), acoes: leve('Abrir', { aba: 'projecao' }) }),
     linha({ nome: 'Taxa de poupança', detalhe: `Sobra ${brl(r.poupanca.sobra)}. ${esc(r.poupanca.formula)}`, valor: porcento(r.poupanca.taxa), classe: (r.poupanca.taxa ?? 0) < 0 ? 'menos' : '' }),
   ])}
-  ${m.naoClassificado ? recado(`<strong>${brl(m.naoClassificado)} de entradas ainda sem categoria.</strong> Pix de cliente só conta na meta depois de classificado como renda. ${leve('Classificar', { aba: 'classificar' })}`) : ''}
+  ${m.naoClassificado ? recado(`<strong>${brl(m.naoClassificado)} de entradas ainda sem categoria.</strong> Só conta na meta o que está em categoria de renda. ${leve('Classificar', { aba: 'classificar' })}`) : ''}
   ${
     m.partes?.length
       ? `<h2>De onde a meta vem</h2>${lista(
@@ -841,7 +860,7 @@ function metasELimites(r) {
 
 function historicoDaRenda(h) {
   if (!h?.meses?.length) return vazio('Ainda não há meses para comparar.', 'Eles aparecem conforme os extratos entram.');
-  return `${barras(h.meses.slice(-12).map((m) => ({ rotulo: rotuloMes(m.mes).slice(0, 3), topo: seNegativo(m.sobra), valores: [m.rendaLiquida, m.gasto], dica: `${rotuloMes(m.mes)}: renda líquida ${brl(m.rendaLiquida)}, gasto ${brl(m.gasto)}` })))}
+  return `${barras(h.meses.slice(-12).map((m) => ({ rotulo: rotuloMes(m.mes).slice(0, 3), topo: topoDaBarra(m.sobra, h.meses.length), valores: [m.rendaLiquida, m.gasto], dica: `${rotuloMes(m.mes)}: renda líquida ${brl(m.rendaLiquida)}, gasto ${brl(m.gasto)}` })))}
   <p class="leg"><i class="s0"></i>Renda líquida <i class="s1"></i>Gasto. O número em cima é a sobra.</p>
   ${tabela(['Mês', '>Renda líquida', '>Gasto', '>Sobra'], h.meses.slice().reverse().map((m) => `<tr class="${m.sobra < 0 ? 'menos' : ''}"><td>${maiuscula(nomeMes(m.mes))}${m.emAndamento ? '<small>em andamento</small>' : ''}</td><td class="n">${seNegativo(m.rendaLiquida)}</td><td class="n">${num(m.gasto)}</td><td class="n">${seNegativo(m.sobra)}</td></tr>`))}
   ${h.tendencia ? '' : nota('Ainda são poucos meses: é registro, não tendência.')}`;
@@ -960,6 +979,7 @@ function umCartao(c) {
   ${c.estourou ? recado('<strong>A fatura está acima do limite.</strong>', 'men') : ''}
   ${lista([
     linha({ nome: 'Fatura do mês', detalhe: c.faturaMes > 0 ? (c.vencimento ? `Vence dia ${c.vencimento}` : 'Sem dia de vencimento') : 'Sem fatura aberta', valor: num(c.faturaMes), acoes: c.faturaMes > 0 ? bt('Marcar como paga', { acao: 'pagarFatura', id: c.id }) : '' }),
+    c.faturaTotal > c.faturaMes ? linha({ nome: 'Fatura total', detalhe: 'É ela que prende o limite', valor: num(c.faturaTotal) }) : '',
     c.aVencer > 0 ? linha({ nome: 'Já lançado, a vencer', detalhe: 'Parcelas dos próximos meses', valor: num(c.aVencer) }) : '',
     linha({ nome: 'Disponível', detalhe: c.semLimite ? 'Limite não informado' : `Limite de ${brl(c.limite)}`, valor: c.semLimite ? '—' : seNegativo(c.disponivel), classe: c.estourou ? 'menos' : '' }),
     c.assinaturasMes > 0 ? linha({ nome: 'Assinaturas neste cartão', detalhe: 'Já entram na fatura', valor: num(c.assinaturasMes) }) : '',
@@ -985,7 +1005,7 @@ function linhaDoPrograma(c) {
   const mensalidade = p.mensalidade ? `. Mensalidade de ${brl(p.mensalidade)}: ${isenta ? 'isenta este mês' : falta > 0 ? `faltam ${brl(falta)} de gasto para a isenção` : 'cobrada'}` : '';
   return linha({
     nome: `Benefício: ${esc(p.nome)}`,
-    detalhe: `${p.modo === 'pontos' ? `${p.pontosPorDolar} pontos por dólar gasto` : `Cashback de ${porcento(p.cashbackPadrao)}, volta ${brl(dasCompras + dasAssinaturas)} por mês`}${mensalidade}`,
+    detalhe: `${p.modo === 'pontos' ? `${p.pontosPorDolar.toLocaleString('pt-BR')} pontos por dólar gasto` : `Cashback de ${porcento(p.cashbackPadrao)}, volta ${brl(dasCompras + dasAssinaturas)} por mês`}${mensalidade}`,
     acoes: `${p.modo === 'cashback' ? leve('Aplicar às assinaturas', { acao: 'aplicarPrograma', id: c.id }) : ''}${leve('Ver', { form: 'verPrograma', id: c.id })}${leve('Editar', { form: 'programa', id: c.id })}`,
   });
 }
@@ -1031,7 +1051,7 @@ function parcelasDaPessoa(f) {
   ${quitados.length ? `<h2>Quitados</h2>${lista(quitados.map(cor))}` : ''}
   ${
     meses.length
-      ? `<h2>Quanto cai em cada mês</h2>${barras(meses.slice(0, 12).map((m) => ({ mes: m.mes, acao: 'abrir', rotulo: esc(m.rotulo.slice(0, 3)), topo: num(m.total), valores: [m.total], dica: `Ver as compras de ${m.rotulo}` })))}
+      ? `<h2>Quanto cai em cada mês</h2>${barras(meses.slice(0, 12).map((m) => ({ mes: m.mes, acao: 'abrir', rotulo: esc(m.rotulo.slice(0, 3)), topo: topoDaBarra(m.total, meses.length), valores: [m.total], dica: `Ver as compras de ${m.rotulo}` })))}
         ${meses.filter((m) => ABERTOS.has(m.mes)).map((m) => `<h2>${maiuscula(nomeMes(m.mes))}</h2>${lista(m.itens.map((i) => linha({ nome: esc(i.descricao), detalhe: `Parcela ${i.parcela} de ${i.total}${i.cartao ? `, ${esc(i.cartao)}` : ''}`, valor: num(i.valor) })))}${total(`Em ${nomeMes(m.mes)}`, brl(m.total))}`).join('')}
         ${meses.some((m) => ABERTOS.has(m.mes)) ? '' : nota('Clique num mês para ver as compras dele.')}`
       : ''
@@ -1104,7 +1124,7 @@ function proventosDaCarteira(p, c) {
       temAtivos ? bt('Lançar provento', { form: 'provento' }) : `${bt('Adicionar um ativo', { sub: 'Ativos' })}`,
     )}${temAtivos ? '' : nota('O provento precisa saber de que ativo é: cadastre um primeiro.')}`;
   }
-  return `${p.meses.length ? barras(p.meses.slice(-12).map((m) => ({ rotulo: rotuloMes(m.mes).slice(0, 3), topo: num(m.valor), valores: [m.valor], dica: `${rotuloMes(m.mes)}: ${brl(m.valor)}` }))) : ''}
+  return `${p.meses.length ? barras(p.meses.slice(-12).map((m) => ({ rotulo: rotuloMes(m.mes).slice(0, 3), topo: topoDaBarra(m.valor, p.meses.length), valores: [m.valor], dica: `${rotuloMes(m.mes)}: ${brl(m.valor)}` }))) : ''}
   ${lista(entradas.map((e) => linha({ data: tempoCurto(e.data), nome: esc(e.codigo), detalhe: `${e.origem === 'manual' ? 'Lançado à mão' : 'Veio do extrato'}${e.futuro ? '. Ainda vai cair: soma no dia' : ''}`, valor: num(e.valor), classe: e.futuro ? 'int' : '', acoes: e.origem === 'manual' ? leve('Editar', { form: 'provento', id: e.id }) : '' })))}
   <h2>Por ativo</h2>${lista(p.ativos.filter((a) => a.n).map((a) => linha({ nome: esc(a.codigo), detalhe: `${plural(a.n, 'pagamento', 'pagamentos')}${a.yieldSobreAplicado !== null ? `, ${porcento(a.yieldSobreAplicado)} do aplicado` : ''}`, valor: num(a.total) })))}
   ${total(p.yieldSobreCarteira !== null ? `Recebido, ${porcento(p.yieldSobreCarteira)} do que você aplicou` : 'Recebido', brl(p.total))}
@@ -1220,7 +1240,8 @@ function telaMoradia() {
   ${
     m.itens.length
       ? `${tabela(['Conta', '>Dia', '>Previsto', '>Pago', ''], m.itens.map(linhaDaCasa))}
-        ${total(`Previsto em ${nomeMes(m.mes)}`, brl(m.previstoTotal))}
+        ${total(`Previsto em ${nomeMes(m.mes)} <small>${m.nPagos} de ${plural(m.ativas, 'conta paga', 'contas pagas')}</small>`, brl(m.previstoTotal))}
+        ${m.fixo && m.variavel ? `${total('Não muda de mês para mês', brl(m.fixo), 'menor')}${total('Muda todo mês', brl(m.variavel), 'menor')}` : ''}
         ${
           fixas.length
             ? `<p>${bt(`Fechar ${nomeMes(m.mes)} (${plural(fixas.length, 'conta fixa', 'contas fixas')})`, { acao: 'fecharMes', id: m.mes })}</p>${nota(`Fechar marca ${fixas.length === 1 ? 'a conta fixa pendente' : `as ${fixas.length} contas fixas pendentes`} de uma vez (${brl(fixas.reduce((s, c) => s + c.valor, 0))}).${m.itens.some((c) => !c.pagoNoMes && c.variavel) ? ' As variáveis continuam uma a uma: o valor delas só a fatura diz.' : ''}`)}`
@@ -1243,12 +1264,13 @@ function linhaDaCasa(c) {
     : c.variavel || !(c.valor > 0)
       ? bt('Paguei', { form: 'pagarConta', id: c.id, mes: X.mor.mes, valor: c.valor || '', nome: c.nome })
       : bt('Paguei', { acao: 'pagarConta', id: c.id, mes: X.mor.mes });
-  return `<tr><td><strong>${esc(c.nome)}</strong><small>${media}${desde}${c.categoria ? `, ${esc(c.categoria)}` : ''}${acima}</small></td><td class="n">${c.diaVencimento ?? '—'}</td><td class="n">${num(c.valor)}</td><td class="n">${c.pagoNoMes ? num(c.valorPagoNoMes) : '<span class="fraco">falta</span>'}</td><td class="ac">${pagar}${leve('Editar', { form: 'conta', id: c.id })}</td></tr>`;
+  return `<tr><td><strong>${esc(c.nome)}</strong><small>${media}${desde}${c.categoria ? `, ${esc(c.categoria)}` : ''}${acima}</small></td><td class="n">${c.diaVencimento ?? '—'}</td><td class="n">${num(c.valor)}</td><td class="n">${c.pagoNoMes ? `${num(c.valorPagoNoMes)}${c.pagoEm ? `<small>em ${tempoCurto(c.pagoEm)}</small>` : ''}` : '<span class="fraco">falta</span>'}</td><td class="ac">${pagar}${leve('Editar', { form: 'conta', id: c.id })}</td></tr>`;
 }
 
 /** O que o extrato diz diferente do cadastro. É comparação: nada muda sem a pessoa. */
 function avisosDaCasa(m) {
   const textos = [
+    m.comExtrato ? `${plural(m.comExtrato, 'conta apareceu', 'contas apareceram')} no extrato: ${brl(m.extratoTotal)} contra ${brl(m.previstoDosMesmos)} previstos (${comSinal(m.diferencaTotal)}).` : '',
     m.acimaDoPrevisto?.length ? `No extrato, ${plural(m.acimaDoPrevisto.length, 'conta saiu', 'contas saíram')} acima do que você previu. ${m.acimaDoPrevisto.map((c) => `${c.nome}: você ${brl(c.previsto)}, banco ${brl(c.noExtrato)}`).join('. ')}. Seus valores continuam como você digitou.` : '',
     ...(m.sobras || []).map((s) => `Em ${s.categoria} sobraram ${brl(s.sobra)} que não foram apontados para ${s.contas.join(', ')}. Pode ser uma conta que falta vincular.`),
     m.comRealizado && Math.abs(m.divergencia) >= 1 ? `Você vem pagando ${brl(Math.abs(m.divergencia))} ${m.divergencia > 0 ? 'a mais' : 'a menos'} do que cadastrou, na média dos últimos ${m.mesesAnalisados.length} meses.` : '',
@@ -1260,7 +1282,7 @@ function historicoDaCasa(m) {
   const h = m.historico;
   if (!h?.meses?.some((x) => x.n > 0)) return vazio('Nenhum mês pago ainda.', 'Quando você marcar uma conta como paga, o mês entra aqui.', bt('Ver as contas do mês', { sub: 'Contas do mês' }));
   return `${barras(
-    h.meses.map((x) => ({ mes: x.mes, acao: 'abrirMesDaCasa', rotulo: `${x.fechado ? '✓ ' : ''}${rotuloMes(x.mes).slice(0, 3)}`, topo: x.total ? num(x.total) : '', valores: [x.total], classe: x.fechado ? 'fechado' : '', dica: `${rotuloMes(x.mes)}: ${plural(x.n, 'conta', 'contas')}, ${x.fechado ? 'mês fechado' : 'em aberto'}` })),
+    h.meses.map((x) => ({ mes: x.mes, acao: 'abrirMesDaCasa', rotulo: `${x.fechado ? '✓ ' : ''}${rotuloMes(x.mes).slice(0, 3)}`, topo: x.total ? inteiro(x.total) : '', valores: [x.total], classe: x.fechado ? 'fechado' : '', dica: `${rotuloMes(x.mes)}: ${plural(x.n, 'conta', 'contas')}, ${x.fechado ? 'mês fechado' : 'em aberto'}` })),
     m.mes,
   )}
   <p class="leg">✓ é o mês em que todas as contas estavam pagas. Clique num mês para abrir.</p>
@@ -1357,7 +1379,7 @@ function listaDeCategorias() {
         .map((c) => {
           const uso = usos.get(c.nome);
           const tipo = c.tipo === 'renda' ? (c.fixa ? 'Renda fixa' : 'Renda variável') : TIPOS_DE_CATEGORIA[c.tipo];
-          return `<li class="ln"><label class="t ck"><input type="checkbox" data-marcar="${esc(c.nome)}" ${SELECIONADAS.has(c.nome) ? 'checked' : ''}><span><strong>${esc(c.nome)}</strong><small>${tipo}${uso ? `, ${plural(uso.n, 'lançamento', 'lançamentos')}` : ''}</small></span></label><b class="v">${uso ? num(uso.total) : ''}</b><span class="ac">${leve('Editar', { form: 'categoria', id: c.nome })}</span></li>`;
+          return `<li class="ln"><label class="t ck"><input type="checkbox" data-marcar="${esc(c.nome)}" ${SELECIONADAS.has(c.nome) ? 'checked' : ''}><span><strong>${esc(c.nome)}</strong><small>${tipo}, ${D.usos?.[c.nome] ? plural(D.usos[c.nome], 'lançamento', 'lançamentos') : 'sem uso'}${uso ? `, ${brl(uso.total)} em ${nomeMes(MES)}` : ''}</small></span></label><span class="ac">${leve('Editar', { form: 'categoria', id: c.nome })}</span></li>`;
         })
         .join('')}</ul>`,
     )
@@ -1403,7 +1425,7 @@ function extratoPeloEmail(g) {
   if (g?.conectado) {
     return `<p>Conectado. O app procura o e-mail do Nubank com o CSV anexado ao abrir e a cada 3 horas, importa sozinho e avisa. Ele só lê: não envia nem apaga nada.</p>${u?.erro ? recado(`<strong>A última busca (${esc(dataHoraBR(u.em))}) falhou.</strong> ${esc(u.erro)}`, 'men') : `<p>${ultima}</p>`}<p>${bt('Buscar agora', { acao: 'gmailBuscar' })}${leve('Desconectar', { acao: 'gmailSair' })}</p>`;
   }
-  return `<p>Desligado. Conecte o Gmail que recebe o extrato do Nubank PJ todo dia 1º. O app só lê: não envia nem apaga nada.</p><p>${bt('Conectar o Gmail', { acao: 'gmailConectar', disabled: !g?.temCliente })}</p>${g?.temCliente ? '' : nota('Falta a chave do Google para ligar esta parte. O passo a passo está no guia do projeto, no comando “gmail cliente”.')}`;
+  return `<p>Desligado. Se o Nubank manda o seu extrato por e-mail, conecte o Gmail que recebe. O app só lê: não envia nem apaga nada.</p><p>${bt('Conectar o Gmail', { acao: 'gmailConectar', disabled: !g?.temCliente })}</p>${g?.temCliente ? '' : nota('Falta a chave do Google para ligar esta parte. O passo a passo está no arquivo GUIA-DA-IA.md do projeto.')}`;
 }
 
 /* ── Pendências ── */
@@ -1444,6 +1466,7 @@ function telaVinculos() {
  * param de receber digitação até a janela perder e ganhar o foco. */
 
 let AVISO_TEMPO = null;
+let PELO_TECLADO = false; // quem age pelo teclado recebe o foco no "Desfazer", em vez de ter de achá-lo
 
 /** A tira de aviso embaixo. Com `desfazer`, oferece voltar atrás — só onde o núcleo sabe voltar. */
 function avisar(texto, { erro = false, desfazer = null } = {}) {
@@ -1451,13 +1474,22 @@ function avisar(texto, { erro = false, desfazer = null } = {}) {
   caixa.className = `on${erro ? ' erro' : ''}`;
   caixa.innerHTML = `<span>${esc(texto)}</span>${desfazer ? '<button type="button">Desfazer</button>' : ''}`;
   clearTimeout(AVISO_TEMPO);
-  AVISO_TEMPO = setTimeout(() => (caixa.className = ''), desfazer || erro ? 9000 : 5000);
-  if (desfazer) {
-    caixa.querySelector('button').onclick = async () => {
-      caixa.className = '';
-      await gravar(desfazer, 'Desfeito.');
-    };
-  }
+  const sumir = () => {
+    // com o foco no botão, o aviso espera a pessoa sair dele
+    if (caixa.contains?.(document.activeElement)) AVISO_TEMPO = setTimeout(sumir, 1500);
+    else caixa.className = '';
+  };
+  AVISO_TEMPO = setTimeout(sumir, desfazer || erro ? 9000 : 5000);
+  if (!desfazer) return;
+  const botao = caixa.querySelector('button');
+  botao.onclick = async () => {
+    botao.disabled = true;
+    caixa.className = '';
+    el('conteudo').focus({ preventScroll: true });
+    await gravar(desfazer, 'Desfeito.');
+  };
+  if (PELO_TECLADO) botao.focus({ preventScroll: true });
+  PELO_TECLADO = false;
 }
 
 /** Grava, relê e avisa. Todo clique que muda um dado passa por aqui. */
@@ -1488,8 +1520,11 @@ function abrirCaixa(html, { classe = '', papelDaCaixa = 'dialog' } = {}) {
     ((origem && document.querySelector(origem)) || el('conteudo'))?.focus({ preventScroll: true });
   });
   // `mousedown` e não `click`: arrastar para selecionar um texto e soltar fora fechava a caixa
+  // e com algo já digitado o clique fora não fecha: quem decide é o Cancelar
+  let mexeu = false;
+  caixa.addEventListener('input', () => (mexeu = true));
   caixa.addEventListener('mousedown', (ev) => {
-    if (ev.target === caixa) caixa.close();
+    if (ev.target === caixa && !mexeu) caixa.close();
   });
   caixa.showModal();
   return caixa;
@@ -1553,7 +1588,7 @@ const dinheiroNoCampo = (v) => {
 
 /**
  * Tipos de campo: `texto`, `dinheiro`, `numero` (sem arredondar), `inteiro`, `dia`, `data`, `mes`,
- * `lista`, `marca` (caixa de marcar) e `foto`.
+ * `lista`, `marca` (caixa de marcar) e `foto`. Com `negativo`, dinheiro aceita sinal de menos.
  */
 function campoHtml(c) {
   const id = `c-${c.id}`;
@@ -1580,7 +1615,7 @@ function lerCampo(c, caixa) {
   }
   if (c.tipo === 'dinheiro' || c.tipo === 'numero') {
     const v = numeroDigitado(texto);
-    if (!/^\d+(\.\d+)?$/.test(v)) throw erroNoCampo(c.id, 'Digite um valor, como 1.234,56.');
+    if (!(c.negativo ? /^-?\d+(\.\d+)?$/ : /^\d+(\.\d+)?$/).test(v)) throw erroNoCampo(c.id, 'Digite um valor, como 1.234,56.');
     if (c.positivo && !(Number(v) > 0)) throw erroNoCampo(c.id, 'Digite um valor maior que zero.');
     return v;
   }
@@ -1761,7 +1796,7 @@ const FORMULARIOS = {
 
   categoria({ id = null }) {
     const c = id ? D.catalogo.find((x) => x.nome === id) : null;
-    const uso = c && D.categorias.find((x) => x.categoria === c.nome);
+    const usos = c ? D.usos?.[c.nome] || 0 : 0;
     return {
       titulo: c ? 'Editar categoria' : 'Nova categoria',
       botao: c ? 'Salvar' : 'Criar',
@@ -1773,11 +1808,12 @@ const FORMULARIOS = {
           await api.criarCategoria({ nome: v.nome, ...categoriaDigitada(v) });
           return `Categoria ${v.nome} criada.`;
         }
-        if (repetida && !(await perguntar(`Unir com “${v.nome}”?`, `Essa categoria já existe. Unir move ${plural(uso?.n || 0, 'lançamento', 'lançamentos')} de “${id}” para ela, e isso não pode ser desfeito.`, { rotuloSim: 'Unir' }))) return null;
+        if (repetida && !(await perguntar(`Unir com “${v.nome}”?`, `Essa categoria já existe. Unir move ${plural(usos, 'lançamento', 'lançamentos')} de “${id}” para ela, e isso não pode ser desfeito.`, { rotuloSim: 'Unir' }))) return null;
         const r = await api.editarCategoria({ nome: id, novoNome: v.nome, ...categoriaDigitada(v) });
         return r.mesclada ? `Categorias unidas: ${plural(r.renomeados, 'lançamento movido', 'lançamentos movidos')}.` : 'Categoria salva.';
       },
-      remover: c && removerCom(id, () => api.removerCategoria({ nome: id })),
+      // em uso, o núcleo recusa: melhor dizer antes do que perguntar "tem certeza?" para negar
+      remover: c && (usos ? async () => { throw new Error(`${id} está em ${plural(usos, 'lançamento', 'lançamentos')}. Una com outra categoria antes de remover.`); } : removerCom(id, () => api.removerCategoria({ nome: id }))),
     };
   },
 
@@ -1802,7 +1838,7 @@ const FORMULARIOS = {
 
   unirCategorias() {
     const nomes = [...SELECIONADAS];
-    const quantos = nomes.reduce((s, n) => s + (D.categorias.find((x) => x.categoria === n)?.n || 0), 0);
+    const quantos = nomes.reduce((s, n) => s + (D.usos?.[n] || 0), 0);
     return {
       titulo: `Unir ${nomes.length} categorias`,
       texto: `${plural(quantos, 'lançamento passa', 'lançamentos passam')} a usar um nome só. Isso não pode ser desfeito.`,
@@ -1908,7 +1944,7 @@ const FORMULARIOS = {
       campos: [
         { id: 'investimento', rotulo: 'Investimento', tipo: 'dinheiro', valor: d.investimento, opcional: true, meia: true },
         { id: 'recuperado', rotulo: 'Já voltou', tipo: 'dinheiro', valor: d.recuperado, opcional: true, meia: true },
-        { id: 'lucro', rotulo: `Lucro de ${nomeMes(mes)}`, tipo: 'dinheiro', valor: d.lucroDoMes, opcional: true },
+        { id: 'lucro', rotulo: `Lucro de ${nomeMes(mes)}`, tipo: 'dinheiro', valor: d.lucroDoMes, opcional: true, negativo: true, dica: 'Se deu prejuízo, ponha o sinal de menos.' },
       ],
       async salvar(v) {
         if (Boolean(v.investimento) !== Boolean(v.recuperado)) throw erroNoCampo(v.investimento ? 'recuperado' : 'investimento', 'Os dois números andam juntos. Se ainda não voltou nada, digite 0.');
@@ -1972,7 +2008,7 @@ const FORMULARIOS = {
       campos: [
         { id: 'apelido', rotulo: 'Apelido', tipo: 'texto', valor: c?.apelido, meia: true, exemplo: 'Meu cartão' },
         { id: 'banco', rotulo: 'Banco', tipo: 'lista', valor: c?.banco || 'Outro', opcoes: X.cards.bancos || ['Outro'], meia: true },
-        { id: 'limite', rotulo: 'Limite', tipo: 'dinheiro', valor: c?.limite, meia: true },
+        { id: 'limite', rotulo: 'Limite', tipo: 'dinheiro', valor: c?.limite || '', opcional: true, meia: true },
         { id: 'ultimosDigitos', rotulo: '4 últimos dígitos', tipo: 'texto', valor: c?.ultimosDigitos, opcional: true, meia: true, max: 4 },
         { id: 'faturaMes', rotulo: 'Fatura do mês', tipo: 'dinheiro', valor: c?.faturaMes, opcional: true, meia: true, dica: 'O que vence agora.' },
         { id: 'faturaTotal', rotulo: 'Fatura total', tipo: 'dinheiro', valor: c?.faturaTotal, opcional: true, meia: true, dica: 'Tudo já lançado, com as parcelas futuras. É ela que prende o limite.' },
@@ -1984,7 +2020,7 @@ const FORMULARIOS = {
         const faturaMes = v.faturaMes || 0;
         const faturaTotal = v.faturaTotal || faturaMes;
         if (Number(faturaTotal) < Number(faturaMes)) throw erroNoCampo('faturaTotal', 'A fatura total não pode ser menor que a do mês.');
-        const dadosDoCartao = { ...v, faturaMes, faturaTotal, fechamento: v.fechamento || null, vencimento: v.vencimento || null, ultimosDigitos: v.ultimosDigitos || null };
+        const dadosDoCartao = { ...v, limite: v.limite || 0, faturaMes, faturaTotal, fechamento: v.fechamento || null, vencimento: v.vencimento || null, ultimosDigitos: v.ultimosDigitos || null };
         await (c ? api.cartaoEditar({ id, ...dadosDoCartao }) : api.cartaoAdicionar(dadosDoCartao));
         return c ? 'Cartão atualizado.' : 'Cartão adicionado.';
       },
@@ -2037,7 +2073,7 @@ const FORMULARIOS = {
       html: `${lista([
         linha({ nome: 'Compras no crédito', valor: porcento(p.cashbackPadrao) }),
         linha({ nome: 'Assinaturas digitais elegíveis', valor: porcento(p.cashbackAssinaturas) }),
-        p.pontosPorDolar ? linha({ nome: 'Em pontos', valor: `${p.pontosPorDolar} por dólar` }) : '',
+        p.pontosPorDolar ? linha({ nome: 'Em pontos', valor: `${p.pontosPorDolar.toLocaleString('pt-BR')} por dólar` }) : '',
         p.isencao ? linha({ nome: 'Mensalidade', detalhe: esc(p.isencao.texto), valor: p.mensalidade ? num(p.mensalidade) : '—' }) : '',
       ])}${p.servicos?.length ? `<ul class="pontos">${p.servicos.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : ''}${nota('O app usa os percentuais para calcular o retorno. Não consulta o banco nem garante que as condições estejam valendo.')}`,
     };
@@ -2440,6 +2476,17 @@ async function gmail(fazer, rotulo, botao) {
   }
 }
 
+/** O plano digitado na Projeção. Sem o campo da receita, quem responde por ela é a soma das fontes. */
+function lerPlano() {
+  const ler = (campo) => {
+    const texto = el(campo).value.trim();
+    const v = numeroDigitado(texto);
+    if (texto && !/^\d+(\.\d+)?$/.test(v)) throw new Error('Digite um valor, como 1.234,56.');
+    return Number(v) || 0;
+  };
+  return { receitaPrevista: el('projReceita') ? ler('projReceita') : D.projecao.receitaPrevista, investimentoPrevisto: ler('projInvestimento') };
+}
+
 const ACOES = {
   recarregar: () => iniciar(),
   importar: () => importar(),
@@ -2535,16 +2582,7 @@ const ACOES = {
 
   /* projeção */
   async salvarProjecao({ id: mes }) {
-    const ler = (campo) => {
-      const texto = el(campo)?.value?.trim();
-      const v = numeroDigitado(texto);
-      if (texto && !/^\d+(\.\d+)?$/.test(v)) throw new Error('Digite um valor, como 1.234,56.');
-      return Number(v) || 0;
-    };
-    await gravar(
-      () => api.projecaoDefinir({ mes, receitaPrevista: el('projReceita') ? ler('projReceita') : D.projecao.receitaPrevista, investimentoPrevisto: ler('projInvestimento') }),
-      `Projeção de ${nomeMes(mes)} salva.`,
-    );
+    await gravar(async () => api.projecaoDefinir({ mes, ...lerPlano() }), `Projeção de ${nomeMes(mes)} salva.`);
   },
   async tirarFonteDoMes({ id }) {
     const f = D.projecao.fontes.find((x) => x.id === id);
@@ -2673,9 +2711,36 @@ document.addEventListener('click', async (ev) => {
     el('conteudo').scrollTop = 0;
     return;
   }
-  if (form) return abrirRecibo(await FORMULARIOS[form](resto));
-  if (acao) return ACOES[acao](resto, b);
+  if (form) {
+    if (ABRINDO) return;
+    ABRINDO = true;
+    try {
+      const recibo = await FORMULARIOS[form](resto);
+      if (!document.querySelector('dialog[open]')) abrirRecibo(recibo);
+    } finally {
+      ABRINDO = false;
+    }
+    return;
+  }
+  if (!acao) return;
+  if (PODE_REPETIR.has(acao)) return ACOES[acao](resto, b);
+  // Dois cliques rápidos no mesmo "Paguei" marcavam duas parcelas. A trava vale até um instante
+  // depois de a gravação terminar, que é quando o segundo clique do par ainda está chegando.
+  const chave = JSON.stringify([acao, resto]);
+  if (EM_CURSO.has(chave)) return;
+  EM_CURSO.add(chave);
+  PELO_TECLADO = ev.detail === 0;
+  try {
+    await ACOES[acao](resto, b);
+  } finally {
+    setTimeout(() => EM_CURSO.delete(chave), 700);
+  }
 });
+
+/** Ações que só mudam o que está à vista: repetir rápido é o uso normal delas. */
+const PODE_REPETIR = new Set(['mes', 'tudo', 'mesDaCasa', 'abrir', 'menu', 'maisLinhas', 'tema', 'fotoDoCartao', 'pular']);
+const EM_CURSO = new Set();
+let ABRINDO = false;
 
 let BUSCA_TEMPO = null;
 async function relerLista() {
@@ -2712,6 +2777,22 @@ document.addEventListener('change', async (ev) => {
     if (alvo.checked) SELECIONADAS.add(alvo.dataset.marcar);
     else SELECIONADAS.delete(alvo.dataset.marcar);
     el('marcadas').innerHTML = acoesDasMarcadas();
+    return;
+  }
+  if (alvo.id === 'projReceita' || alvo.id === 'projInvestimento') {
+    // salva ao sair do campo, como as fontes: preencher uma fonte ou trocar de aba apagava o que
+    // estava digitado aqui
+    const mes = D.projecao.mes;
+    try {
+      await api.projecaoDefinir({ mes, ...lerPlano() });
+      const r = await api.projecao({ mes });
+      if (ABA !== 'projecao' || D.projecao?.mes !== mes) return;
+      D.projecao = r;
+      el('ptot').innerHTML = totalDaProjecao();
+      desenharVisor();
+    } catch (erro) {
+      avisar(erro.message, { erro: true });
+    }
     return;
   }
   if (alvo.dataset?.fonte) {

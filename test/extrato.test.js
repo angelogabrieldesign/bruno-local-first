@@ -7,7 +7,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { extrato } = require('../src/core/aggregate/painel');
+const { extrato, semCategoria, usosPorCategoria } = require('../src/core/aggregate/painel');
 const { reclassificar, aplicarRegras } = require('../src/core/classify/memoria');
 const { ORIGEM_PAGAMENTO } = require('../src/core/financiamento');
 
@@ -44,6 +44,7 @@ test('a busca ignora acento e acha valor com ou sem o ponto do milhar', () => {
   assert.deepStrictEqual(ids(extrato(LISTA(), { busca: 'SAUDE' })), ['a']);
   assert.deepStrictEqual(ids(extrato(LISTA(), { busca: '1.234,56' })), ['c']);
   assert.deepStrictEqual(ids(extrato(LISTA(), { busca: '1234,5' })), ['c']);
+  for (const busca of ['R$ 1.234,56', '-1234,56', '– 1.234']) assert.deepStrictEqual(ids(extrato(LISTA(), { busca })), ['c'], busca);
   assert.deepStrictEqual(ids(extrato(LISTA(), { busca: '.' })), [], 'só pontuação não casa com todo valor');
 });
 
@@ -75,4 +76,13 @@ test('interno não tem categoria; pagamento do financiamento só muda um por vez
   assert.throws(() => reclassificar(base, { id: 'z', categoria: 'X' }), /não encontrado/);
   assert.strictEqual(extrato(base.lancamentos).itens.find((x) => x.id === 'f').soUmaPorVez, true);
   assert.deepStrictEqual(reclassificar(base, { id: 'f', categoria: 'X', soEste: true }), { resolvidos: 1 });
+});
+
+test('o gasto sem categoria não some quando entrou mais dinheiro sem categoria do que saiu', () => {
+  const ls = [l('a', { valor: -70 }), l('b', { valor: -36.9 }), l('c', { valor: 380 }), l('d', { valor: -5, interna: true }), l('e', { categoria: 'Luz' })];
+  assert.deepStrictEqual(semCategoria(ls), { saiu: 106.9, nSaiu: 2, entrou: 380, nEntrou: 1 });
+});
+
+test('os usos contam a base inteira, dos dois sentidos', () => {
+  assert.deepStrictEqual(usosPorCategoria([l('a', { categoria: 'X' }), l('b', { categoria: 'X', valor: 9, data: '2025-01-01' }), l('c', {})]), { X: 2 });
 });

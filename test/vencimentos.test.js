@@ -336,4 +336,6 @@ test('a assinatura cobrada no cartão não soma de novo no que sai em 30 dias', 
   });
   assert.strictEqual(a.proximos30.length, 3, 'as três continuam na lista');
   assert.strictEqual(a.aPagar30, 315);
+  assert.ok(a.aPagar7 <= a.aPagar30, 'sete dias nunca passam de trinta');
+  assert.ok(a.proximos7.every((i) => !i.noCartao) || a.aPagar7 < a.total7, 'a do cartão também sai dos sete dias');
 });

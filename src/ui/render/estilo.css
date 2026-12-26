@@ -1057,10 +1057,7 @@ button.st {
     flex-basis: 100px;
   }
   #lista .t {
-    grid-template-columns: minmax(0,1fr) 130px;
-  }
-  #lista .ct {
-    display: none;
+    grid-template-columns: minmax(0,1fr) minmax(0,232px);
   }
   #app {
     grid-template-columns: minmax(0,1fr) 348px;
@@ -1493,4 +1490,55 @@ button.st.and {
 }
 button.st:hover {
   background: var(--campo);
+}
+
+/* a categoria comprida cede com reticências; a conta ao lado fica inteira */
+#lista .t small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#lista .lk {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#lista .lk.parado {
+  text-decoration: none;
+  min-height: 0;
+  color: var(--tinta2);
+  font-weight: 400;
+}
+#lista .ct {
+  flex: 0 0 auto;
+}
+.gh.solto strong,
+.gh.solto b {
+  color: var(--menos);
+}
+.cp .ck input {
+  width: 22px;
+}
+.cp .ck small {
+  display: block;
+}
+@media (max-width: 1080px) and (min-width: 1001px) {
+  #lista .ct {
+    display: none;
+  }
+}
+@media (max-width: 1000px) and (max-height: 720px) {
+  /* na janela baixa, o papel vem primeiro: some a frase que o próprio extrato já mostra */
+  p.falta {
+    display: none;
+  }
+  .visor {
+    padding: 6px 18px;
+  }
+  .rolo {
+    padding-bottom: 4px;
+  }
 }

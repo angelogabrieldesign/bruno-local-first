@@ -380,6 +380,8 @@ function painel(base, opcoes = {}) {
     gruposEntrada: porGrupoDeCategoria(ls, { categorias: opcoes.categorias, tipo: 'entrada' }),
     categorias: porCategoria(ls, { tipo: 'saida', categorias: base.categorias || [] }),
     contas: porConta(ls),
+    semCategoria: semCategoria(ls),
+    usos: usosPorCategoria(todos),
     maioresSaidas: porContraparte(ls, { tipo: 'saida', limite: 8 }),
     maioresEntradas: porContraparte(ls, { tipo: 'entrada', limite: 8 }),
     renda: rendaPorTipo(ls, { ...opcoes, categorias: base.categorias || [] }),
@@ -388,6 +390,28 @@ function painel(base, opcoes = {}) {
 }
 
 const arred = (n) => Math.round(n * 100) / 100;
+
+/**
+ * O que ainda não tem categoria, cada sentido por si.
+ *
+ * `porCategoria` trata "(a classificar)" como uma categoria só e escolhe UM lado para ela: um Pix
+ * recebido maior que os gastos sem categoria jogava tudo para as entradas, e esses gastos sumiam da
+ * lista de saídas sem deixar rastro.
+ */
+function semCategoria(lancamentos) {
+  const ls = externos(lancamentos).filter((l) => !l.categoria);
+  const saidas = ls.filter((l) => l.valor < 0);
+  const entradas = ls.filter((l) => l.valor > 0);
+  const soma = (x) => arred(x.reduce((s, l) => s + Math.abs(l.valor), 0));
+  return { saiu: soma(saidas), nSaiu: saidas.length, entrou: soma(entradas), nEntrou: entradas.length };
+}
+
+/** Quantos lançamentos cada categoria tem na base inteira, dos dois sentidos: é o que "unir" move. */
+function usosPorCategoria(lancamentos) {
+  const usos = {};
+  for (const l of lancamentos) if (l.categoria) usos[l.categoria] = (usos[l.categoria] || 0) + 1;
+  return usos;
+}
 
 const semAcento = (s) =>
   String(s ?? '')
@@ -409,8 +433,8 @@ function extrato(lancamentos, { mes = null, conta = null, tipo = null, categoria
   }
   const doMes = filtrarPorMes(lancamentos, mes);
   const termo = semAcento(busca).trim();
-  // "1.234,56" e "1234,56" acham o mesmo lançamento
-  const semPonto = termo.replace(/\./g, '');
+  // "1.234,56", "1234,56", "R$ 1.234,56" e "-1234,56" acham o mesmo lançamento
+  const numero = termo.replace(/r\$|[\s.+–−-]/g, '');
   const passa = (l) => {
     if (conta && l.conta !== conta) return false;
     if (categoria && (l.interna || l.categoria !== categoria)) return false;
@@ -420,7 +444,7 @@ function extrato(lancamentos, { mes = null, conta = null, tipo = null, categoria
     if (tipo === 'sem' && (l.interna || l.categoria)) return false;
     if (!termo) return true;
     if (semAcento(`${l.contraparte || ''} ${l.operacao || ''} ${l.categoria || ''}`).includes(termo)) return true;
-    return /\d/.test(semPonto) && Math.abs(l.valor).toFixed(2).replace('.', ',').includes(semPonto);
+    return /^\d+(,\d*)?$/.test(numero) && Math.abs(l.valor).toFixed(2).replace('.', ',').includes(numero);
   };
   const itens = doMes.filter(passa).sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
   const fora = externos(itens);
@@ -448,6 +472,8 @@ function extrato(lancamentos, { mes = null, conta = null, tipo = null, categoria
 
 module.exports = {
   painel,
+  semCategoria,
+  usosPorCategoria,
   extrato,
   TIPOS_DO_EXTRATO,
   mesesDisponiveis,

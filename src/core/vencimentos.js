@@ -323,7 +323,8 @@ function agenda(base, { dias = 45 } = {}) {
     vencidos,
     proximos7: seteDias,
     proximos30: trintaDias,
-    /** O que sai mesmo da conta em 30 dias: a assinatura cobrada no cartão já está na fatura. */
+    /** O que sai mesmo da conta: a assinatura cobrada no cartão já está na fatura. */
+    aPagar7: arred(seteDias.filter((i) => !i.noCartao).reduce((s, i) => s + i.valor, 0)),
     aPagar30: arred(trintaDias.filter((i) => !i.noCartao).reduce((s, i) => s + i.valor, 0)),
     totalVencido: arred(vencidos.reduce((s, i) => s + i.valor, 0)),
     total7: arred(seteDias.reduce((s, i) => s + i.valor, 0)),
