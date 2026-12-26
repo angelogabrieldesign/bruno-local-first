@@ -468,6 +468,10 @@ if (process.env.DIAG) {
 
     console.log('QUEIXAS DO RENDERIZADOR:', queixas.length ? JSON.stringify(queixas, null, 1) : 'nenhuma');
     app.exit(0);
+  }).catch((erro) => {
+    // sem isto, um erro aqui deixava o processo aberto para sempre, sem janela e sem pista
+    console.error('DIAG quebrou:', erro);
+    app.exit(1);
   });
 }
 
