@@ -297,6 +297,11 @@ const somarMes = (m, n) => {
   return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
 };
 const dataBR = (d) => (d ? d.split('-').reverse().join('/') : '');
+/** A hora já vem do núcleo no fuso do app; convertê-la de novo muda o que a pessoa vê em outro fuso. */
+const dataHoraBR = (iso) => {
+  const [data, hora] = String(iso ?? '').split('T');
+  return /^\d{4}-\d{2}-\d{2}$/.test(data) && /^\d{2}:\d{2}/.test(hora) ? `${data.slice(8, 10)}/${data.slice(5, 7)}, ${hora.slice(0, 5)}` : '';
+};
 /** O ano só aparece quando não é o de hoje: sem ele, dois lançamentos de agosto liam como o mesmo mês. */
 const tempoCurto = (d) => {
   const curto = `${d.slice(8, 10)}/${d.slice(5, 7)}`;
@@ -1393,11 +1398,10 @@ function quadroDeExtratos(q) {
 }
 
 function extratoPeloEmail(g) {
-  const quando = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
   const u = g?.ultima;
-  const ultima = !u ? 'Ainda não buscou.' : u.erro ? '' : `Última busca em ${esc(quando(u.em))}: ${u.emails ? `${plural(u.emails, 'e-mail', 'e-mails')}, ${plural(u.novos, 'lançamento novo', 'lançamentos novos')}` : 'nada novo'}.`;
+  const ultima = !u ? 'Ainda não buscou.' : u.erro ? '' : `Última busca em ${esc(dataHoraBR(u.em))}: ${u.emails ? `${plural(u.emails, 'e-mail', 'e-mails')}, ${plural(u.novos, 'lançamento novo', 'lançamentos novos')}` : 'nada novo'}.`;
   if (g?.conectado) {
-    return `<p>Conectado. O app procura o e-mail do Nubank com o CSV anexado ao abrir e a cada 3 horas, importa sozinho e avisa. Ele só lê: não envia nem apaga nada.</p>${u?.erro ? recado(`<strong>A última busca (${esc(quando(u.em))}) falhou.</strong> ${esc(u.erro)}`, 'men') : `<p>${ultima}</p>`}<p>${bt('Buscar agora', { acao: 'gmailBuscar' })}${leve('Desconectar', { acao: 'gmailSair' })}</p>`;
+    return `<p>Conectado. O app procura o e-mail do Nubank com o CSV anexado ao abrir e a cada 3 horas, importa sozinho e avisa. Ele só lê: não envia nem apaga nada.</p>${u?.erro ? recado(`<strong>A última busca (${esc(dataHoraBR(u.em))}) falhou.</strong> ${esc(u.erro)}`, 'men') : `<p>${ultima}</p>`}<p>${bt('Buscar agora', { acao: 'gmailBuscar' })}${leve('Desconectar', { acao: 'gmailSair' })}</p>`;
   }
   return `<p>Desligado. Conecte o Gmail que recebe o extrato do Nubank PJ todo dia 1º. O app só lê: não envia nem apaga nada.</p><p>${bt('Conectar o Gmail', { acao: 'gmailConectar', disabled: !g?.temCliente })}</p>${g?.temCliente ? '' : nota('Falta a chave do Google para ligar esta parte. O passo a passo está no guia do projeto, no comando “gmail cliente”.')}`;
 }

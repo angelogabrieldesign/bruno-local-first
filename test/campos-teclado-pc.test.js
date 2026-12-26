@@ -108,3 +108,15 @@ test('24/10: numeroDigitado não toma o zero à esquerda por milhar ("0.105" do 
   assert.strictEqual(ctx.f('0.105'), '0.105');
   assert.strictEqual(ctx.f('10.000'), '10000');
 });
+
+test('a última busca do Gmail mantém a hora que o núcleo gravou, sem reinterpretar o fuso da máquina', () => {
+  const ctx = {};
+  vm.runInNewContext(
+    `const dataBR = (d) => (d ? d.split('-').reverse().join('/') : '');
+${trecho(TELA, 'const dataHoraBR', '\n};')}
+this.f = dataHoraBR;`,
+    ctx,
+  );
+  assert.strictEqual(ctx.f('2026-12-26T00:15'), '26/12, 00:15');
+  assert.strictEqual(ctx.f('data inválida'), '');
+});
