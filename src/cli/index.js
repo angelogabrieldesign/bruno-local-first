@@ -46,6 +46,11 @@ Finanças — controle financeiro pessoal
   npm run cli -- resumo
       Mostra o que já existe na base.
 
+  npm run cli -- extrato [AAAA-MM] [--conta "<nome>"] [--tipo entrou|saiu|entre|sem] [--busca "<texto>"]
+      Os lançamentos, um por linha, com o código de cada um no fim.
+  npm run cli -- reclassificar <código> "<categoria>" [--so-este]
+      Troca a categoria de um lançamento e dos outros do mesmo nome; --so-este muda só ele.
+
   npm run cli -- internas
       Quanto do seu dinheiro só andou entre suas contas.
 
@@ -1435,6 +1440,43 @@ const agregado = require('../core/aggregate/painel');
  * vazio, e que a base inteira continua sendo contada separada do mês (Artigo I: a
  * mudança tem que ser verificável sem abrir a janela). Só leitura.
  */
+/** O extrato linha a linha, com os mesmos filtros da tela. */
+function comandoExtrato(args) {
+  const valor = (nome) => {
+    const i = args.indexOf(`--${nome}`);
+    return i === -1 ? null : args[i + 1];
+  };
+  const mes = args[0] && !args[0].startsWith('--') ? args[0] : null;
+  if (mes && !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new Error(`mês inválido: "${mes}" (use AAAA-MM)`);
+  const e = agregado.extrato(carregarVisivel().lancamentos || [], {
+    mes,
+    conta: valor('conta'),
+    tipo: valor('tipo'),
+    busca: valor('busca') || '',
+  });
+  console.log(`\n${e.n} lançamentos  ·  entrou ${brl(e.entrou)}  ·  saiu ${brl(e.saiu)}\n`);
+  for (const l of e.itens) {
+    const cat = l.interna ? '(entre suas contas)' : l.categoria || '(sem categoria)';
+    console.log(`  ${l.data}  ${brl(l.valor).padStart(14)}  ${(l.contraparte || l.operacao).slice(0, 34).padEnd(34)}  ${cat}  [${l.id}]`);
+  }
+  console.log('');
+}
+
+/** `reclassificar <id> "<categoria>" [--so-este]`: a troca que a tela faz numa linha do extrato. */
+function comandoReclassificar(args) {
+  const [id, categoria] = args;
+  if (!id || !categoria || categoria.startsWith('--')) {
+    throw new Error('uso: reclassificar <id> "<categoria>" [--so-este]');
+  }
+  const base = store.carregar();
+  interno.detectar(base);
+  memoria.aplicarRegras(base);
+  const r = memoria.reclassificar(base, { id, categoria, soEste: args.includes('--so-este') });
+  criarCategoriaSeFaltar(base, categoria, args.filter((a) => a !== '--so-este'));
+  store.salvar(base);
+  console.log(`\n${r.resolvidos} ${r.resolvidos === 1 ? 'lançamento agora é' : 'lançamentos agora são'} "${categoria}".\n`);
+}
+
 function comandoMeses() {
   const base = carregarVisivel();
   const ls = base.lancamentos || [];
@@ -1704,6 +1746,10 @@ function principal() {
         return comandoInicio(args);
       case 'agenda':
         return comandoAgenda(args);
+      case 'extrato':
+        return comandoExtrato(args);
+      case 'reclassificar':
+        return comandoReclassificar(args);
       case 'meses':
         return comandoMeses();
       case 'projecao':

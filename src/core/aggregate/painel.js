@@ -8,6 +8,8 @@
  */
 
 const tempo = require('../tempo');
+const { ORIGEM_PAGAMENTO: ORIGEM_FINANCIAMENTO } = require('../financiamento');
+const { ORIGEM: ORIGEM_RENDIMENTO } = require('../rendimentos');
 
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
@@ -385,8 +387,68 @@ function painel(base, opcoes = {}) {
   };
 }
 
+const arred = (n) => Math.round(n * 100) / 100;
+
+const semAcento = (s) =>
+  String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+const TIPOS_DO_EXTRATO = ['entrou', 'saiu', 'entre', 'sem'];
+
+/**
+ * O extrato inteiro, linha por linha, com busca e filtros.
+ *
+ * Os internos aparecem na LISTA, marcados, e ficam fora dos dois totais: é a mesma regra do
+ * resto do painel. Escondê-los faria a lista não bater com o extrato do banco.
+ */
+function extrato(lancamentos, { mes = null, conta = null, tipo = null, busca = '' } = {}) {
+  if (tipo && !TIPOS_DO_EXTRATO.includes(tipo)) {
+    throw new Error(`tipo inválido: "${tipo}". Use ${TIPOS_DO_EXTRATO.join(', ')}.`);
+  }
+  const doMes = filtrarPorMes(lancamentos, mes);
+  const termo = semAcento(busca).trim();
+  // "1.234,56" e "1234,56" acham o mesmo lançamento
+  const semPonto = termo.replace(/\./g, '');
+  const passa = (l) => {
+    if (conta && l.conta !== conta) return false;
+    if (tipo === 'entrou' && !(l.valor > 0 && !l.interna)) return false;
+    if (tipo === 'saiu' && !(l.valor < 0 && !l.interna)) return false;
+    if (tipo === 'entre' && !l.interna) return false;
+    if (tipo === 'sem' && (l.interna || l.categoria)) return false;
+    if (!termo) return true;
+    if (semAcento(`${l.contraparte || ''} ${l.operacao || ''} ${l.categoria || ''}`).includes(termo)) return true;
+    return /\d/.test(semPonto) && Math.abs(l.valor).toFixed(2).replace('.', ',').includes(semPonto);
+  };
+  const itens = doMes.filter(passa).sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
+  const fora = externos(itens);
+  const soma = (ls) => arred(ls.reduce((s, l) => s + Math.abs(l.valor), 0));
+  return {
+    n: itens.length,
+    entrou: soma(fora.filter((l) => l.valor > 0)),
+    saiu: soma(fora.filter((l) => l.valor < 0)),
+    contas: [...new Set(lancamentos.map((l) => l.conta))].sort(),
+    itens: itens.map((l) => ({
+      id: l.id,
+      data: l.data,
+      valor: l.valor,
+      conta: l.conta,
+      contraparte: l.contraparte || '',
+      operacao: l.operacao || '',
+      categoria: l.categoria || null,
+      interna: Boolean(l.interna),
+      // financiamento e rendimento de centavos o app reconhece de novo a cada leitura: só a troca
+      // à mão, linha a linha, vence — oferecer "todos" seria prometer o que some na próxima abertura
+      soUmaPorVez: l.origem === ORIGEM_FINANCIAMENTO || l.origem === ORIGEM_RENDIMENTO,
+    })),
+  };
+}
+
 module.exports = {
   painel,
+  extrato,
+  TIPOS_DO_EXTRATO,
   mesesDisponiveis,
   filtrarPorMes,
   porGrupoDeCategoria,

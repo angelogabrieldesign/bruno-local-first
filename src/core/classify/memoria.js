@@ -283,7 +283,47 @@ function cobertura(base) {
   };
 }
 
+/**
+ * Troca a categoria a partir de uma linha do extrato.
+ *
+ * Diferente de `classificarManual`, que sempre vira regra: aqui a pessoa escolhe se a troca vale
+ * para este lançamento só (a farmácia que desta vez foi presente) ou para tudo o que vier do
+ * mesmo nome. No segundo caso as regras mais específicas daquele nome também mudam — senão a
+ * próxima importação devolveria a categoria antiga.
+ */
+function reclassificar(base, { id, categoria, soEste = false }) {
+  if (!categoria) throw new Error('faltou a categoria');
+  const l = base.lancamentos.find((x) => x.id === id);
+  if (!l) throw new Error('lançamento não encontrado');
+  if (l.interna) throw new Error('este dinheiro só andou entre as suas contas: não tem categoria');
+
+  if (soEste) {
+    l.categoria = categoria;
+    l.origem = 'manual';
+    return { resolvidos: 1 };
+  }
+  const reconhecido = (x) => x.origem === ORIGEM_FINANCIAMENTO || x.origem === ORIGEM_RENDIMENTO;
+  if (reconhecido(l)) throw new Error('o app reconhece este tipo sozinho: a troca só vale lançamento por lançamento');
+
+  const cp = l.contraparteNormalizada || null;
+  const doMesmoNome = (x) =>
+    !x.interna &&
+    !reconhecido(x) &&
+    (cp ? x.contraparteNormalizada === cp : !x.contraparteNormalizada && x.operacao === l.operacao);
+  const antes = base.lancamentos.filter((x) => doMesmoNome(x) && x.categoria !== categoria);
+
+  for (const r of base.regras || []) if (cp && r.contraparte === cp) r.categoria = categoria;
+  ensinar(base, { contraparte: cp ? l.contraparte : null, operacao: cp ? null : l.operacao, categoria });
+  // `ensinar` respeita o que foi posto à mão; aqui a pessoa acabou de dizer "todos"
+  for (const x of antes) {
+    x.categoria = categoria;
+    x.origem = 'regra';
+  }
+  return { resolvidos: antes.length };
+}
+
 module.exports = {
+  reclassificar,
   aplicarRegras,
   ensinar,
   ensinarFaixa,

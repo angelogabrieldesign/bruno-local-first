@@ -657,6 +657,12 @@ ipcMain.handle('limiteDefinir', (_e, d) => {
   store.salvar(base);
   return r;
 });
+ipcMain.handle('metaAlvo', (_e, { alvo }) => {
+  const base = store.carregar();
+  const r = raioxMod.definirMeta(base, { alvo });
+  store.salvar(base);
+  return r;
+});
 ipcMain.handle('metaParte', (_e, d) => {
   const base = store.carregar();
   const r = raioxMod.definirParte(base, catalogo.garantir(base), d);
@@ -1221,6 +1227,22 @@ ipcMain.handle('lancamentosDe', (_e, { categoria, grupo, mes }) => {
   const base = carregarProcessado();
   const categorias = catalogo.garantir(base);
   return agregado.lancamentosDe(base.lancamentos, { categoria, grupo, categorias, mes });
+});
+
+/** O extrato inteiro, com busca e filtros: a lista do Painel. */
+ipcMain.handle('extrato', (_e, filtros = {}) => agregado.extrato(carregarProcessado().lancamentos, filtros));
+
+/** Troca a categoria de uma linha do extrato: só dela, ou de tudo o que vier do mesmo nome. */
+ipcMain.handle('reclassificar', (_e, { id, categoria, soEste, nova }) => {
+  // base CRUA, como em `classificar`: gravar a recortada apagaria o que está fora do período
+  const base = store.carregar();
+  interno.detectar(base);
+  memoria.aplicarRegras(base);
+  catalogo.garantir(base);
+  if (nova) catalogo.criar(base, { nome: categoria, ...nova });
+  const r = memoria.reclassificar(base, { id, categoria, soEste });
+  store.salvar(base);
+  return r;
 });
 
 /** Grupos existentes, para o usuário escolher onde a categoria nova se encaixa. */
