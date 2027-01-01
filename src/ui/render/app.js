@@ -31,7 +31,8 @@ const brl = (n) =>
 const numeroDigitado = (v) => {
   const t = String(v ?? '').replace(/R\$|\s/g, '');
   if (!t) return '';
-  if (t.includes(',')) return t.replace(/\./g, '').replace(',', '.');
+  // o zero no fim de "1,234" impede o núcleo de reler "1.234" como mil duzentos e trinta e quatro
+  if (t.includes(',')) return t.replace(/\./g, '').replace(',', '.').replace(/(\.\d{3})$/, '$10');
   if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) return t.replace(/\./g, '');
   return t;
 };
@@ -87,10 +88,13 @@ const api = Object.fromEntries(
 let D = null; // o painel do mês: a base de toda tela
 let ABA = 'inicio';
 let MES = null; // null = todo o período
+let MES_DE_ABERTURA = null; // o mais recente com extrato
+let ESCOLHEU_MES = false; // até a pessoa escolher, a Projeção abre no mês corrente e o resto no de abertura
 let MES_MORADIA = null; // a casa tem mês próprio: dá para corrigir um mês que não tem extrato
 let VEZ = 0; // cada carga ganha um número; a que chega atrasada é descartada
 let PEDIDA = null; // a aba que a pessoa pediu e cujos dados ainda estão vindo: `{ aba, sub }`
 let FALHA = null; // a base não abriu
+let MUDOU_POR_FORA = false; // chegou extrato pelo e-mail com a pessoa no meio de um formulário
 let MENU_ABERTO = false; // só na janela estreita, onde as teclas ficam recolhidas
 
 /** O que cada aba busca além do painel. Zerado a cada carga: a tela nunca mistura duas leituras. */
@@ -151,7 +155,7 @@ const PRECISA = {
   inicio: { lista: () => api.extrato(filtrosDoExtrato()) },
   raiox: { rx: () => api.raiox({ mes: MES || null }) },
   patrimonio: { pat: () => api.patrimonio() },
-  cartoes: { cards: () => api.cartoes({ mes: MES }) },
+  cartoes: { cards: () => api.cartoes({ mes: null }) }, // a aba não tem seletor de mês: filtrar escondia pagamento
   investimentos: { cart: () => api.carteira(), pvt: () => api.proventos() },
   caixinha: { cxa: () => api.caixinhas() },
   moradia: { mor: () => api.moradia({ mes: MES_MORADIA }) },
@@ -173,6 +177,7 @@ const PRECISA = {
  */
 async function carregar() {
   const vez = ++VEZ;
+  MUDOU_POR_FORA = false;
   const aba = PEDIDA?.aba || ABA;
   try {
     const d = await api.painel({ mes: MES });
@@ -218,6 +223,8 @@ async function iniciar() {
     const d = await api.painel({ mes: null });
     if (vez !== VEZ) return; // alguém já pediu outra tela enquanto esta carga vinha
     MES = (d.mesesDisponiveis || []).find((m) => m.n > 0 && !m.futuro)?.valor || null;
+    MES_DE_ABERTURA = MES;
+    ESCOLHEU_MES = false;
   } catch {
     // a carga abaixo falha pelo mesmo motivo, e é ela que mostra a tela de erro
   }
@@ -226,6 +233,7 @@ async function iniciar() {
 
 function irPara(aba, sub = null) {
   if (aba !== ABA) limparFiltros();
+  if (!ESCOLHEU_MES && D) MES = aba === 'projecao' ? mesDeHoje() : MES_DE_ABERTURA;
   PEDIDA = { aba, sub };
   return carregar();
 }
@@ -324,7 +332,7 @@ const bt = (texto, atributos = {}, classe = '') => {
 const leve = (texto, atributos) => bt(texto, atributos, 'lv');
 
 const linha = ({ data = null, nome, detalhe = '', valor = null, acoes = '', classe = '' }) => `<li class="ln ${classe}">${
-  data === null ? '' : `<span class="d">${data}</span>`
+  data === null ? '' : `<span class="d${/\/\d\d\/\d\d$/.test(data) ? ' ano' : ''}">${data}</span>`
 }<div class="t"><strong>${nome}</strong>${detalhe ? `<small>${detalhe}</small>` : ''}</div>${
   valor === null ? '' : `<b class="v">${valor}</b>`
 }${acoes ? `<span class="ac">${acoes}</span>` : ''}</li>`;
@@ -655,7 +663,8 @@ function paraOndeVai() {
 function acaoDaAgenda(i) {
   const id = i.id.slice(i.id.indexOf(':') + 1);
   if (i.area === 'cartoes') return leve('Já paguei', { acao: 'pagarFatura', id });
-  if (i.area === 'financiamento') return leve('Já paguei', { acao: 'pagarParcelaDoContrato' });
+  // só abre: a agenda acha a parcela pela data, então a linha não sumiria e um segundo clique pagaria de novo
+  if (i.area === 'financiamento') return leve('Abrir', { aba: 'financiamento' });
   if (i.area === 'moradia') {
     const mes = i.data.slice(0, 7);
     return i.variavel ? leve('Já paguei', { form: 'pagarConta', id, mes, valor: i.valor, nome: i.titulo }) : leve('Já paguei', { acao: 'pagarConta', id, mes });
@@ -680,13 +689,13 @@ function oQueVence() {
       return linha({
         data: tempoCurto(i.data),
         nome: esc(i.titulo),
-        detalhe: `${onde[i.area] || ''}, ${esc(i.quando)}${i.noCartao ? `, cai em ${esc(i.detalhe)}` : ''}${i.estimado ? ', dia estimado' : ''}${i.variavel ? ', valor varia' : ''}`,
+        detalhe: `${onde[i.area] || ''}, ${esc(i.quando)}${i.noCartao ? `, cai em ${esc(i.detalhe)}` : ''}${i.naMoradia ? ', já está nas contas da casa' : ''}${i.estimado ? ', dia estimado' : ''}${i.variavel ? ', valor varia' : ''}`,
         valor: `${entra ? '+ ' : ''}${num(i.valor)}`,
         acoes: acaoDaAgenda(i),
-        classe: entra ? 'mais' : i.noCartao ? 'int' : i.urgencia === 'vencido' ? 'menos' : '',
+        classe: entra ? 'mais' : i.noCartao || i.naMoradia ? 'int' : i.urgencia === 'vencido' ? 'menos' : '',
       });
     }),
-  )}${total('A pagar em 30 dias', brl(a.aPagar30))}${itens.some((i) => i.noCartao) ? nota('O que cai no cartão fica fora do total, porque já vem na fatura.') : ''}`;
+  )}${total('A pagar em 30 dias', brl(a.aPagar30))}${itens.some((i) => i.noCartao) ? nota('O que cai no cartão fica fora do total, porque já vem na fatura.') : ''}${itens.some((i) => i.naMoradia) ? nota('A parcela do financiamento também fica fora: ela já conta como conta da casa.') : ''}`;
 }
 
 function mesAMes() {
@@ -1517,6 +1526,7 @@ function abrirCaixa(html, { classe = '', papelDaCaixa = 'dialog' } = {}) {
   document.body.appendChild(caixa);
   caixa.addEventListener('close', () => {
     caixa.remove();
+    setTimeout(recarregarSeMudou, 0);
     ((origem && document.querySelector(origem)) || el('conteudo'))?.focus({ preventScroll: true });
   });
   // `mousedown` e não `click`: arrastar para selecionar um texto e soltar fora fechava a caixa
@@ -1692,6 +1702,8 @@ function abrirRecibo(def) {
     caixa.querySelectorAll('[aria-invalid]').forEach((e) => e.removeAttribute('aria-invalid'));
     botao.disabled = true; // dois Enter seguidos gravavam duas vezes
     try {
+      // o formulário guarda os valores de quando abriu: salvar agora desfaria a mudança que chegou
+      if (MUDOU_POR_FORA) throw new Error('Chegaram dados novos enquanto este formulário estava aberto. Feche e abra de novo para não gravar por cima.');
       const v = {};
       for (const c of def.campos) {
         // campo escondido não vale: a cotação só existe para ativo em outra moeda
@@ -2056,6 +2068,8 @@ const FORMULARIOS = {
         ver();
       },
       async salvar({ programa, modo, mensalidade, ...numeros }) {
+        // o campo escondido não foi respondido: o núcleo mantém o que já sabia dele
+        for (const c of modo === 'pontos' ? ['cashbackPadrao', 'cashbackAssinaturas'] : ['pontosPorDolar']) delete numeros[c];
         if (modo === 'cashback' && !Number(numeros.cashbackPadrao)) throw erroNoCampo('cashbackPadrao', 'Quanto volta de cada compra, em %.');
         if (modo === 'pontos' && !Number(numeros.pontosPorDolar)) throw erroNoCampo('pontosPorDolar', 'Quantos pontos por dólar gasto.');
         await api.programaDefinir({ cartaoId: id, programa, modo, mensalidade: mensalidade || null, numeros });
@@ -2500,12 +2514,14 @@ const ACOES = {
   },
   mes({ mes }) {
     MES = mes;
+    ESCOLHEU_MES = true;
     LIMITE_LISTA = 60;
     ABERTOS.clear();
     return carregar();
   },
   tudo() {
     MES = MES ? null : (D.mesesDisponiveis.find((m) => m.n > 0 && !m.futuro) || D.mesesDisponiveis[0]).valor;
+    ESCOLHEU_MES = true;
     LIMITE_LISTA = 60;
     return carregar();
   },
@@ -2515,6 +2531,7 @@ const ACOES = {
   },
   abrirMes({ id }) {
     MES = id;
+    ESCOLHEU_MES = true;
     return verNoExtrato({});
   },
 
@@ -2531,6 +2548,7 @@ const ACOES = {
   },
   buscarEmTudo() {
     MES = null;
+    ESCOLHEU_MES = true;
     return carregar();
   },
   tirarCategoria() {
@@ -2559,7 +2577,7 @@ const ACOES = {
 
   /* cartões */
   async pagarFatura({ id }) {
-    const c = (X.cards || (await api.cartoes({ mes: MES }))).cartoes.find((x) => x.id === id);
+    const c = (X.cards || (await api.cartoes({ mes: null }))).cartoes.find((x) => x.id === id);
     if (!(await perguntar(`Marcar a fatura do ${c.apelido} como paga?`, `São ${brl(c.faturaMes)}. O valor sai da fatura do mês e do total usado.`, { rotuloSim: 'Marcar como paga' }))) return;
     await gravar(() => api.faturaPagar({ cartaoId: id }), 'Fatura marcada como paga.', {
       desfazer: (r) => api.faturaDesfazer({ cartaoId: id, id: r.cartoes.find((x) => x.id === id).pagamentos.at(-1).id }),
@@ -2841,12 +2859,17 @@ el('pula').addEventListener('click', irParaOMenu);
 
 /**
  * O Gmail trouxe um extrato novo: recarrega, menos com um formulário aberto ou alguém digitando, que
- * perderia o que estava escrevendo. Aí fica para a próxima tela que a pessoa abrir.
+ * perderia o que estava escrevendo. Aí fica para quando a pessoa terminar.
  */
+const ocupado = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || Boolean(document.querySelector('dialog[open]'));
+function recarregarSeMudou() {
+  if (MUDOU_POR_FORA && !ocupado()) carregar();
+}
+// o próximo campo só recebe o foco depois do `focusout`
+document.addEventListener('focusout', () => setTimeout(recarregarSeMudou, 0));
 api.aoMudarDados?.(() => {
-  const digitando = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-  if (digitando || document.querySelector('dialog[open]')) return;
-  carregar();
+  if (ocupado()) MUDOU_POR_FORA = true;
+  else carregar();
 });
 
 /** Clicar na notificação do sistema abre a tela do que vence. */

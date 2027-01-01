@@ -144,7 +144,7 @@ function ensinar(base, { contraparte, operacao = null, categoria }) {
     // a contraparte dos Pix do financiamento é o próprio usuário. No dia em que ele
     // ensinar QUALQUER categoria para o próprio nome, este laço sobrescreveria a
     // categoria do financiamento em silêncio e o gasto voltaria a se perder.
-    if (l.origem === ORIGEM_FINANCIAMENTO) continue;
+    if (l.origem === ORIGEM_FINANCIAMENTO || l.origem === ORIGEM_RENDIMENTO) continue;
     if (cp) {
       if (l.contraparteNormalizada !== cp) continue;
     } else {

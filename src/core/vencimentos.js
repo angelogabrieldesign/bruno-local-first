@@ -106,6 +106,20 @@ function deFinanciamento(base) {
   ];
 }
 
+/** A parcela já está paga, ou vai ser somada, pela conta da casa do mesmo mês nesta janela? */
+function jaNaCasa(parcela, itens, base) {
+  const mes = parcela.data.slice(0, 7);
+  return (base.contasMoradia || []).some(
+    (c) =>
+      c.ativa !== false && c.valor > 0 && c.categoria === financiamento.CATEGORIA_PAGAMENTO && moradia.vigente(c, mes) &&
+      ((c.pagamentos || []).some((p) => p.mes === mes) || itens.some((x) => x.id === `moradia:${c.id}` && x.data.slice(0, 7) === mes)),
+  );
+}
+
+/** O que sai mesmo da conta: a assinatura já vem na fatura, e a parcela pode já ser conta da casa. */
+const totalAPagar = (itens, base) =>
+  arred(itens.filter((i) => !i.noCartao && !(i.area === 'financiamento' && jaNaCasa(i, itens, base))).reduce((s, i) => s + i.valor, 0));
+
 /** Assinaturas com dia de cobrança informado. */
 function deAssinaturas(base) {
   const cartoes = new Map((base.cartoes || []).map((c) => [c.id, c.apelido]));
@@ -314,6 +328,8 @@ function agenda(base, { dias = 45 } = {}) {
   const vencidos = aPagar.filter((i) => i.urgencia === 'vencido');
   const seteDias = aPagar.filter((i) => i.dias >= 0 && i.dias <= 7);
   const trintaDias = aPagar.filter((i) => i.dias >= 0 && i.dias <= 30);
+  // a tela diz que ela ficou fora do total com a mesma regra que a tira dele
+  for (const i of trintaDias) if (i.area === 'financiamento') i.naMoradia = jaNaCasa(i, trintaDias, base);
   const entradas = itens.filter((i) => i.tipo === 'entrada' && i.dias >= 0 && i.dias <= 30);
 
   return {
@@ -323,9 +339,9 @@ function agenda(base, { dias = 45 } = {}) {
     vencidos,
     proximos7: seteDias,
     proximos30: trintaDias,
-    /** O que sai mesmo da conta: a assinatura cobrada no cartão já está na fatura. */
-    aPagar7: arred(seteDias.filter((i) => !i.noCartao).reduce((s, i) => s + i.valor, 0)),
-    aPagar30: arred(trintaDias.filter((i) => !i.noCartao).reduce((s, i) => s + i.valor, 0)),
+    /** O que sai mesmo da conta, sem duplicar compromissos na mesma janela. */
+    aPagar7: totalAPagar(seteDias, base),
+    aPagar30: totalAPagar(trintaDias, base),
     totalVencido: arred(vencidos.reduce((s, i) => s + i.valor, 0)),
     total7: arred(seteDias.reduce((s, i) => s + i.valor, 0)),
     total30: arred(trintaDias.reduce((s, i) => s + i.valor, 0)),

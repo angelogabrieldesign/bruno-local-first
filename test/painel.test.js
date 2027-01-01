@@ -2304,7 +2304,7 @@ test('o programa de benefícios pode ser digitado pela pessoa, com os números d
   beneficios.aplicarAAssinaturas(base, { cartaoId: 'c1' });
   assert.deepStrictEqual(base.assinaturas.map((a) => a.cashback), [5, 1]);
   assert.strictEqual(beneficios.situacaoPrograma(base, 'c1', { gastoMensal: 500 }).isento, false, 'sem mínimo de investimento informado, não isenta por ele');
-  definir({ numeros: { cashbackPadrao: '1.5' } });
+  definir({ numeros: { cashbackPadrao: '1.5', cashbackAssinaturas: '' } });
   assert.strictEqual(beneficios.programaDe(base, 'c1').cashbackAssinaturas, 1.5);
   assert.throws(() => definir({ numeros: { cashbackPadrao: 'abc' } }), /inválido/);
   assert.throws(() => definir({}), /desconhecido/, 'nome sem números continua recusado');

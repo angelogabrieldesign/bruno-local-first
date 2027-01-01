@@ -53,18 +53,36 @@ function numeroOuNada(v, rotulo) {
   return arred(n);
 }
 
-/** O programa com os números que a pessoa leu no site do banco dela. */
-function programaDigitado(nome, { cashbackPadrao, cashbackAssinaturas, pontosPorDolar, gastoParaIsencao }) {
-  const gasto = numeroOuNada(gastoParaIsencao, 'gasto para a isenção');
-  const padrao = numeroOuNada(cashbackPadrao, 'cashback');
+/** A isenção com o gasto novo. O mínimo investido não está no formulário: trocar o gasto não o apaga. */
+function isencaoPorGasto(gastoMensal, investimentoMinimo) {
+  const reais = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const ou = investimentoMinimo ? ` ou manter ${reais(investimentoMinimo)} guardados/investidos` : '';
+  return { gastoMensal, investimentoMinimo, texto: `Gastar a partir de ${reais(gastoMensal)} no mês${ou}` };
+}
+
+/**
+ * O programa com os números que a pessoa digitou, por cima do que já se sabia dele (`antes`).
+ *
+ * Número ausente (`undefined`) é "não perguntei": fica o de antes. Vazio é "não tem". Serviços,
+ * alternativa em pontos e isenção por investimento não estão no formulário, e trocar só a
+ * mensalidade os apagava.
+ */
+function programaDigitado(nome, { cashbackPadrao, cashbackAssinaturas, pontosPorDolar, gastoParaIsencao }, antes = {}) {
+  const ler = (v, anterior, rotulo) => (v === undefined ? (anterior ?? null) : numeroOuNada(v, rotulo));
+  const gasto = ler(gastoParaIsencao, antes.isencao?.gastoMensal, 'gasto para a isenção');
+  const padrao = ler(cashbackPadrao, antes.cashbackPadrao, 'cashback');
+  const mesmaIsencao = gastoParaIsencao === undefined || (gasto && gasto === antes.isencao?.gastoMensal);
   return {
+    ...antes,
     nome,
     cashbackPadrao: padrao ?? 0,
     // sem um percentual próprio, a assinatura volta o mesmo que qualquer compra
-    cashbackAssinaturas: numeroOuNada(cashbackAssinaturas, 'cashback das assinaturas') ?? padrao ?? 0,
-    pontosPorDolar: numeroOuNada(pontosPorDolar, 'pontos'),
-    isencao: gasto ? { gastoMensal: gasto, investimentoMinimo: null, texto: `Gastar a partir de ${gasto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} no mês` } : null,
-    servicos: [],
+    cashbackAssinaturas: ler(cashbackAssinaturas, antes.cashbackAssinaturas, 'cashback das assinaturas') ?? padrao ?? 0,
+    pontosPorDolar: ler(pontosPorDolar, antes.pontosPorDolar, 'pontos'),
+    isencao: mesmaIsencao
+      ? antes.isencao ?? null
+      : gasto ? isencaoPorGasto(gasto, antes.isencao?.investimentoMinimo ?? null) : null,
+    servicos: antes.servicos || [],
   };
 }
 
@@ -83,7 +101,9 @@ function definirPrograma(base, { cartaoId, programa, mensalidade = null, modo = 
     return { removido: cartaoId };
   }
 
-  const modelo = numeros ? programaDigitado(String(programa).trim(), numeros) : PROGRAMAS[programa];
+  const nome = String(programa).trim();
+  const antes = programas[cartaoId]?.nome === nome ? programas[cartaoId] : PROGRAMAS[nome];
+  const modelo = numeros ? programaDigitado(nome, numeros, antes) : PROGRAMAS[nome];
   if (!modelo || !modelo.nome) throw new Error(`programa desconhecido: "${programa}"`);
   if (!['cashback', 'pontos'].includes(modo)) {
     throw new Error('modo deve ser "cashback" ou "pontos"');

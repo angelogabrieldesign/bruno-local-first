@@ -10,6 +10,7 @@ const assert = require('node:assert');
 const { extrato, semCategoria, usosPorCategoria } = require('../src/core/aggregate/painel');
 const { reclassificar, aplicarRegras } = require('../src/core/classify/memoria');
 const { ORIGEM_PAGAMENTO } = require('../src/core/financiamento');
+const { ORIGEM: ORIGEM_RENDIMENTO } = require('../src/core/rendimentos');
 
 const l = (id, over) => ({ id, data: '2026-08-10', valor: -100, conta: 'Banco A', operacao: 'Compra no débito', contraparte: 'Farmácia Modelo', contraparteNormalizada: 'farmacia modelo', categoria: null, interna: false, ...over });
 
@@ -85,4 +86,14 @@ test('o gasto sem categoria não some quando entrou mais dinheiro sem categoria 
 
 test('os usos contam a base inteira, dos dois sentidos', () => {
   assert.deepStrictEqual(usosPorCategoria([l('a', { categoria: 'X' }), l('b', { categoria: 'X', valor: 9, data: '2025-01-01' }), l('c', {})]), { X: 2 });
+});
+
+test('trocar todos preserva os rendimentos reconhecidos automaticamente', () => {
+  const base = { lancamentos: [
+    l('normal', { contraparte: null, contraparteNormalizada: null, operacao: 'Rendimentos', valor: 10 }),
+    l('automatico', { contraparte: null, contraparteNormalizada: null, operacao: 'Rendimentos', valor: 0.02, categoria: 'Rendimento da conta', origem: ORIGEM_RENDIMENTO }),
+  ], regras: [] };
+  reclassificar(base, { id: 'normal', categoria: 'Outra' });
+  assert.strictEqual(base.lancamentos[1].categoria, 'Rendimento da conta');
+  assert.strictEqual(base.lancamentos[1].origem, ORIGEM_RENDIMENTO);
 });

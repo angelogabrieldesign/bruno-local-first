@@ -360,6 +360,10 @@ option {
   font-variant-numeric: tabular-nums;
   flex: none;
 }
+/* data de outro ano traz o ano junto: a coluna alarga na lista inteira, para os nomes não desalinharem */
+:has(> .ln > .ano) > .ln > .d {
+  width: 72px;
+}
 .ln .t {
   flex: 1;
   min-width: 0;
