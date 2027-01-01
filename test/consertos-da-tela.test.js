@@ -155,12 +155,12 @@ test('extrato que chega com alguém digitando espera, e recarrega quando a pesso
   t.ouvintes.mudou({});
   await respiro();
   assert.strictEqual(leituras, antes);
-  assert.strictEqual(vm.runInContext('MUDOU_POR_FORA', t.contexto), true, 'o formulário aberto se recusa a gravar');
+  assert.strictEqual(vm.runInContext('mudouPorFora()', t.contexto), true, 'o formulário aberto se recusa a gravar');
   t.documento.activeElement = null;
   vm.runInContext('recarregarSeMudou()', t.contexto);
   await respiro();
   assert.ok(leituras > antes);
-  assert.strictEqual(vm.runInContext('MUDOU_POR_FORA', t.contexto), false);
+  assert.strictEqual(vm.runInContext('mudouPorFora()', t.contexto), false);
 });
 
 test('data de outro ano leva o ano e pede a coluna larga; a deste ano, não', async () => {
@@ -169,4 +169,28 @@ test('data de outro ano leva o ano e pede a coluna larga; a deste ano, não', as
   assert.match(tela('27/12/26'), /class="d ano">27\/12\/26</);
   assert.match(tela('27/12'), /class="d">27\/12</);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src/ui/render/estilo.css'), 'utf8'), /:has\(> \.ln > \.ano\) > \.ln > \.d \{\s*width: 72px/);
+});
+
+test('recarregar com um formulário aberto, ou falhar ao recarregar, não solta a trava dele', async () => {
+  let falha = false;
+  const t = await desenhar({ aba: 'configuracao', parte: 'Exportar', extras: { extratos: async () => { if (falha) throw new Error('sem ler'); return { meses: [], linhas: [], faltam: [] }; } } });
+  vm.runInContext('avisar = () => {}', t.contexto); // na tela falsa, o relógio do aviso nunca para
+  const mudou = () => vm.runInContext('mudouPorFora()', t.contexto);
+  t.documento.querySelector = (s) => (s === 'dialog[open]' ? {} : null);
+  t.ouvintes.mudou({});
+  await vm.runInContext('carregar()', t.contexto);
+  assert.strictEqual(mudou(), true, 'a busca do Gmail recarrega por baixo do formulário');
+  t.documento.querySelector = () => null;
+  falha = true;
+  await vm.runInContext('carregar()', t.contexto);
+  assert.strictEqual(mudou(), true, 'leitura que falhou não conta como lida');
+  falha = false;
+  await vm.runInContext('carregar()', t.contexto);
+  assert.strictEqual(mudou(), false);
+});
+
+test('faturas pagas lista todos os pagamentos que o total soma', async () => {
+  const t = await desenhar({ aba: 'configuracao', parte: 'Exportar' });
+  const html = vm.runInContext(`faturasPagas({ cartoes: [], pagamentos: { n: 15, total: 150, lancamentos: Array.from({ length: 15 }, () => ({ data: '2026-08-10', valor: 10, conta: 'Banco A', contraparte: 'Fatura' })) } })`, t.contexto);
+  assert.strictEqual(html.match(/<li class="ln/g).length, 15);
 });

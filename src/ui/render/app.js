@@ -94,7 +94,8 @@ let MES_MORADIA = null; // a casa tem mês próprio: dá para corrigir um mês q
 let VEZ = 0; // cada carga ganha um número; a que chega atrasada é descartada
 let PEDIDA = null; // a aba que a pessoa pediu e cujos dados ainda estão vindo: `{ aba, sub }`
 let FALHA = null; // a base não abriu
-let MUDOU_POR_FORA = false; // chegou extrato pelo e-mail com a pessoa no meio de um formulário
+let MUDANCAS = 0; // quantas vezes chegou extrato pelo e-mail
+let MUDANCAS_LIDAS = 0; // até qual delas a tela já leu: formulário aberto antes disso não grava
 let MENU_ABERTO = false; // só na janela estreita, onde as teclas ficam recolhidas
 
 /** O que cada aba busca além do painel. Zerado a cada carga: a tela nunca mistura duas leituras. */
@@ -177,7 +178,7 @@ const PRECISA = {
  */
 async function carregar() {
   const vez = ++VEZ;
-  MUDOU_POR_FORA = false;
+  const mudancas = MUDANCAS;
   const aba = PEDIDA?.aba || ABA;
   try {
     const d = await api.painel({ mes: MES });
@@ -186,6 +187,8 @@ async function carregar() {
     D = d;
     X = x;
     FALHA = null;
+    // com um formulário aberto a pendência fica: ele ainda mostra os valores de antes
+    if (!document.querySelector('dialog[open]')) MUDANCAS_LIDAS = mudancas;
   } catch (erro) {
     if (vez !== VEZ) return;
     PEDIDA = null;
@@ -1079,7 +1082,7 @@ function faturasPagas(d) {
   }
   ${
     noExtrato?.n
-      ? `<h2>Pagamentos que o extrato mostrou</h2>${lista(noExtrato.lancamentos.slice(0, 12).map((l) => linha({ data: tempoCurto(l.data), nome: esc(l.contraparte || l.operacao), detalhe: esc(l.conta), valor: num(l.valor) })))}${total(plural(noExtrato.n, 'pagamento', 'pagamentos'), brl(noExtrato.total))}${nota('O extrato da conta não diz de qual cartão: este é o total, não a fatura de um cartão.')}`
+      ? `<h2>Pagamentos que o extrato mostrou</h2>${lista(noExtrato.lancamentos.map((l) => linha({ data: tempoCurto(l.data), nome: esc(l.contraparte || l.operacao), detalhe: esc(l.conta), valor: num(l.valor) })))}${total(plural(noExtrato.n, 'pagamento', 'pagamentos'), brl(noExtrato.total))}${nota('O extrato da conta não diz de qual cartão: este é o total, não a fatura de um cartão.')}`
       : ''
   }`;
 }
@@ -1703,7 +1706,7 @@ function abrirRecibo(def) {
     botao.disabled = true; // dois Enter seguidos gravavam duas vezes
     try {
       // o formulário guarda os valores de quando abriu: salvar agora desfaria a mudança que chegou
-      if (MUDOU_POR_FORA) throw new Error('Chegaram dados novos enquanto este formulário estava aberto. Feche e abra de novo para não gravar por cima.');
+      if (mudouPorFora()) throw new Error('Chegaram dados novos enquanto este formulário estava aberto. Feche e abra de novo para não gravar por cima.');
       const v = {};
       for (const c of def.campos) {
         // campo escondido não vale: a cotação só existe para ativo em outra moeda
@@ -2862,14 +2865,15 @@ el('pula').addEventListener('click', irParaOMenu);
  * perderia o que estava escrevendo. Aí fica para quando a pessoa terminar.
  */
 const ocupado = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || Boolean(document.querySelector('dialog[open]'));
+const mudouPorFora = () => MUDANCAS > MUDANCAS_LIDAS;
 function recarregarSeMudou() {
-  if (MUDOU_POR_FORA && !ocupado()) carregar();
+  if (mudouPorFora() && !ocupado()) carregar();
 }
 // o próximo campo só recebe o foco depois do `focusout`
 document.addEventListener('focusout', () => setTimeout(recarregarSeMudou, 0));
 api.aoMudarDados?.(() => {
-  if (ocupado()) MUDOU_POR_FORA = true;
-  else carregar();
+  MUDANCAS++;
+  recarregarSeMudou();
 });
 
 /** Clicar na notificação do sistema abre a tela do que vence. */
