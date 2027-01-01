@@ -79,6 +79,16 @@ test('mudar só a mensalidade não apaga serviços, pontos nem a isenção por i
   assert.deepStrictEqual([outro.servicos, outro.pontosPorDolar, outro.isencao], [[], null, null], 'trocar de programa não herda o antigo');
 });
 
+test('salvar isenção apenas por investimento preserva a condição', () => {
+  const base = comPrograma();
+  const isencao = { gastoMensal: null, investimentoMinimo: 10000, texto: 'investindo' };
+  base.programas.c1.isencao = isencao;
+  assert.deepStrictEqual(editar(base, { gastoParaIsencao: '' }).isencao, isencao);
+  assert.strictEqual(beneficios.situacaoPrograma(base, 'c1', { investido: 0 }).isento, false);
+  assert.strictEqual(beneficios.situacaoPrograma(base, 'c1', { investido: 10000 }).isento, true);
+  assert.strictEqual(beneficios.situacaoPrograma(base, 'c1').faltaGastar, null);
+});
+
 test('mudar o gasto da isenção guarda a do investimento; apagar o gasto tira a isenção', () => {
   const nova = editar(comPrograma(), { gastoParaIsencao: '3000' }).isencao;
   assert.deepStrictEqual([nova.gastoMensal, nova.investimentoMinimo], [3000, 10000]);

@@ -71,7 +71,7 @@ function programaDigitado(nome, { cashbackPadrao, cashbackAssinaturas, pontosPor
   const ler = (v, anterior, rotulo) => (v === undefined ? (anterior ?? null) : numeroOuNada(v, rotulo));
   const gasto = ler(gastoParaIsencao, antes.isencao?.gastoMensal, 'gasto para a isenção');
   const padrao = ler(cashbackPadrao, antes.cashbackPadrao, 'cashback');
-  const mesmaIsencao = gastoParaIsencao === undefined || (gasto && gasto === antes.isencao?.gastoMensal);
+  const mesmaIsencao = gastoParaIsencao === undefined || gasto === (antes.isencao?.gastoMensal ?? null);
   return {
     ...antes,
     nome,
@@ -160,11 +160,11 @@ function situacaoPrograma(base, cartaoId, { gastoMensal = 0, investido = 0 } = {
   let faltaGastar = null;
 
   if (isencao) {
-    const porGasto = gastoMensal >= isencao.gastoMensal;
+    const porGasto = isencao.gastoMensal != null && gastoMensal >= isencao.gastoMensal;
     // sem mínimo informado não há isenção por investimento (`0 >= null` é verdadeiro)
     const porInvestimento = isencao.investimentoMinimo != null && investido >= isencao.investimentoMinimo;
     isento = porGasto || porInvestimento;
-    faltaGastar = porGasto ? 0 : arred(isencao.gastoMensal - gastoMensal);
+    faltaGastar = isencao.gastoMensal == null ? null : porGasto ? 0 : arred(isencao.gastoMensal - gastoMensal);
   }
 
   return {
